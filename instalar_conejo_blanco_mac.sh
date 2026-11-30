@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.3.0"
+CONEJO_VERSION="2.4.1"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -13,10 +13,44 @@ CONFIG_FILE="$APP_DIR/config.json"
 
 echo -e "${CIAN}${NEGRITA}"
 cat << 'EOF'
-(\_/)
-(^_^)
-/>Conejo_blanco;
-by Traker
+      ███                                  ███     
+    ██████                              ██████    
+   ████████                            ████████   
+  ███    ███                          ███    ███  
+  ██      ███                        ███      ██  
+ ██        ███                      ███        ██ 
+ ██    █    ███                    ███    █    ██ 
+ ██   ███    ███                  ███    ███   ██ 
+ ██    ███    ██                  ██    ███    ██ 
+ ██     ███   ██                  ██   ███     ██ 
+  ██     ███  ██                  ██  ███     ██  
+  ██      ███ ██                  ██ ███      ██  
+   ██      ██ ██                  ██ ██      ██   
+   ███     ██ ██      conejo      ██ ██     ███   
+    ███    ██ ██      blanco      ██ ██    ███    
+     ███   ██ ██     byTraker     ██ ██   ███     
+      ███  ██ ██                  ██ ██  ███      
+       ███ ██  ██    ████████    ██  ██ ███       
+        █████  ████████████████████  █████        
+         ████                        ████         
+         ███                          ███         
+        ███                            ███        
+        ██  ████                  ████  ██        
+       ███  █████                █████  ███       
+       ██   █████                █████   ██       
+       ██    ███                  ███    ██       
+       ██                                ██       
+      █████                            █████      
+ ██████████████      ██    ██      ██████████████ 
+ ██   ██     ████     ██████     ████     ██   ██ 
+      ██              ██████              ██      
+      ██████████       ████       ██████████      
+    ███████            ████            ███████    
+  ███    ███         ████████         ███    ███  
+           █████     ██    ██     █████           
+              ██████          ██████              
+                 ████████████████                 
+                     ████████
 EOF
 echo -e "${RESET}"
 
@@ -132,7 +166,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.3.0"
+VERSION = "2.4.1"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -209,10 +243,47 @@ REGLAS:
 
 INSTRUCCIONES_AGENTE_LITE = """Agente en {os_name} ({cwd}). Si es charla, responde directo. Si requiere acción en terminal, responde SOLO con <EJECUTAR>comando</EJECUTAR> (un comando por turno, sin <PLAN> ni rodeos). Al terminar, resume breve."""
 
-ASCII_ART = r"""(\_/)
-(^_^)
-/>Conejo_blanco;
+ASCII_ART = r"""Conejo_blanco;
 by Traker"""
+
+RABBIT_BIG_ART = r"""      ███                                  ███     
+    ██████                              ██████    
+   ████████                            ████████   
+  ███    ███                          ███    ███  
+  ██      ███                        ███      ██  
+ ██        ███                      ███        ██ 
+ ██    █    ███                    ███    █    ██ 
+ ██   ███    ███                  ███    ███   ██ 
+ ██    ███    ██                  ██    ███    ██ 
+ ██     ███   ██                  ██   ███     ██ 
+  ██     ███  ██                  ██  ███     ██  
+  ██      ███ ██                  ██ ███      ██  
+   ██      ██ ██                  ██ ██      ██   
+   ███     ██ ██      conejo      ██ ██     ███   
+    ███    ██ ██      blanco      ██ ██    ███    
+     ███   ██ ██     byTraker     ██ ██   ███     
+      ███  ██ ██                  ██ ██  ███      
+       ███ ██  ██    ████████    ██  ██ ███       
+        █████  ████████████████████  █████        
+         ████                        ████         
+         ███                          ███         
+        ███                            ███        
+        ██  ████                  ████  ██        
+       ███  █████                █████  ███       
+       ██   █████                █████   ██       
+       ██    ███                  ███    ██       
+       ██                                ██       
+      █████                            █████      
+ ██████████████      ██    ██      ██████████████ 
+ ██   ██     ████     ██████     ████     ██   ██ 
+      ██              ██████              ██      
+      ██████████       ████       ██████████      
+    ███████            ████            ███████    
+  ███    ███         ████████         ███    ███  
+           █████     ██    ██     █████           
+              ██████          ██████              
+                 ████████████████                 
+                     ████████"""
 
 BRAILLE_MAP = [
     [0x01, 0x08],
@@ -241,6 +312,7 @@ COMANDOS_INTERNOS = {
     "/recordar": "Guarda un dato permanente en memoria (ej. /recordar Uso Fish shell)",
     "/olvidar": "Borra la memoria persistente de largo plazo",
     "/temp": "Ajusta la temperatura en caliente (ej. /temp 0.2)",
+    "/fetch": "Muestra información del sistema y Conejo Blanco estilo Neofetch/Fastfetch",
     "/config": "Muestra la configuración activa y ruta de config.json",
     "/archivo": "Carga un archivo al contexto de la sesión",
     "/guardar": "Exporta la conversación actual a Markdown (.md)",
@@ -1171,6 +1243,124 @@ class ConejoCompleter(Completer):
                 if nombre.lower().startswith(prefijo):
                     yield Completion(nombre, start_position=-len(prefijo), display_meta=info["descripcion"])
 
+
+# ==========================================================
+# COMANDO /FETCH (Estilo Neofetch / Fastfetch)
+# ==========================================================
+def obtener_info_sistema_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_activa):
+    import platform
+    import getpass
+
+    usuario = getpass.getuser()
+    host = platform.node() or "localhost"
+    os_info = f"{platform.system()} {platform.release()}"
+    try:
+        if os.path.isfile("/etc/os-release"):
+            with open("/etc/os-release", "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("PRETTY_NAME="):
+                        os_info = line.split("=", 1)[1].strip().strip('"')
+                        break
+    except Exception:
+        pass
+
+    arch = platform.machine() or "desconocida"
+    python_ver = platform.python_version()
+    shell_env = os.path.basename(os.environ.get("SHELL", os.environ.get("ComSpec", "terminal")))
+
+    # Memoria RAM del sistema (Linux / macOS / fallback)
+    ram_str = "N/D"
+    try:
+        if os.path.isfile("/proc/meminfo"):
+            mem_total = mem_avail = 0
+            with open("/proc/meminfo", "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        mem_total = int(line.split()[1]) / (1024 ** 2)
+                    elif line.startswith("MemAvailable:"):
+                        mem_avail = int(line.split()[1]) / (1024 ** 2)
+            if mem_total > 0:
+                usada = max(0.0, mem_total - mem_avail)
+                ram_str = f"{usada:.1f} GB / {mem_total:.1f} GB"
+        elif sys.platform == "darwin":
+            out_mem = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
+            ram_str = f"{int(out_mem) / (1024 ** 3):.1f} GB Total"
+    except Exception:
+        pass
+
+    # CPU
+    cpu_str = platform.processor() or "CPU Local"
+    try:
+        if os.path.isfile("/proc/cpuinfo"):
+            with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+                for line in f:
+                    if "model name" in line:
+                        cpu_str = line.split(":", 1)[1].strip()
+                        break
+    except Exception:
+        pass
+    cpu_str = re.sub(r"\s+", " ", cpu_str)[:36]
+
+    # Modelos Ollama y Skills
+    modelos_loc = obtener_modelos_locales()
+    num_modelos = len(modelos_loc)
+    skills_disp = listar_skills_disponibles()
+    num_skills = len(skills_disp)
+    num_hechos = len(cargar_memoria_largo_plazo())
+
+    modos = []
+    modos.append("Agente ON" if modo_agente else "Chat")
+    if auto_ejecutar:
+        modos.append("Auto")
+    if modo_lite:
+        modos.append("Lite")
+    estado_modos = " | ".join(modos)
+
+    filas_info = [
+        f"[bold cyan]{usuario}@{host}[/bold cyan]",
+        "[dim]────────────────────────────────────────[/dim]",
+        f"[bold yellow]CLI:[/bold yellow]         Conejo Blanco v{VERSION}",
+        f"[bold yellow]SO:[/bold yellow]          {os_info} ({arch})",
+        f"[bold yellow]CPU:[/bold yellow]         {cpu_str}",
+        f"[bold yellow]RAM:[/bold yellow]         {ram_str}",
+        f"[bold yellow]Shell:[/bold yellow]       {shell_env} | Python {python_ver}",
+        f"[bold yellow]Directorio:[/bold yellow]  {os.getcwd()}",
+        "",
+        "[bold cyan]Motor IA & Agente Local[/bold cyan]",
+        "[dim]────────────────────────────────────────[/dim]",
+        f"[bold green]Motor:[/bold green]       Ollama ({OLLAMA_BASE})",
+        f"[bold green]Modelo:[/bold green]      {modelo_actual} (Temp: {temperatura_actual})",
+        f"[bold green]Instalados:[/bold green]  {num_modelos} modelos locales",
+        f"[bold green]Modo:[/bold green]        {estado_modos}",
+        f"[bold green]Skills:[/bold green]      {num_skills} disponibles ({skill_activa or 'Auto'})",
+        f"[bold green]Memoria:[/bold green]     {num_hechos} hechos persistentes",
+        f"[bold green]Timeout:[/bold green]     {TIMEOUT_MAXIMO_SEGUNDOS}s (05:00 max)",
+        "",
+        "[on #0f172a]   [/on #0f172a][on #ef4444]   [/on #ef4444][on #10b981]   [/on #10b981][on #f59e0b]   [/on #f59e0b][on #3b82f6]   [/on #3b82f6][on #a855f7]   [/on #a855f7][on #06b6d4]   [/on #06b6d4][on #f8fafc]   [/on #f8fafc]"
+    ]
+    return filas_info
+
+def mostrar_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_activa):
+    art_lines = RABBIT_BIG_ART.splitlines()
+    info_lines = obtener_info_sistema_fetch(
+        modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_activa
+    )
+
+    tabla = Table.grid(padding=(0, 3))
+    tabla.add_column(justify="left", no_wrap=True)
+    tabla.add_column(justify="left")
+
+    art_render = Text("\n".join(art_lines), style="bold bright_white")
+    # Centrar verticalmente la columna derecha respecto al arte ASCII de 38 líneas
+    pad_top = max(0, (len(art_lines) - len(info_lines)) // 2)
+    info_padded = ([""] * pad_top) + info_lines
+    info_render = Text.from_markup("\n".join(info_padded))
+
+    tabla.add_row(art_render, info_render)
+    console.print()
+    console.print(tabla)
+    console.print()
+
 def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_lite=False, skill_activa=None):
     estado_agente = "[bold green]ON[/bold green]" if modo_agente else "[dim]OFF[/dim]"
     estado_auto = "[bold red]AUTO[/bold red]" if auto_ejecutar else "[cyan]MANUAL[/cyan]"
@@ -1186,7 +1376,7 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
         f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
         f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
-        f"[dim]Sistema:[/dim]         [bold yellow]/instalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
+        f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
         f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
@@ -1570,6 +1760,7 @@ def main():
     parser.add_argument("-l", "--list-models", action="store_true", help="Lista modelos locales.")
     parser.add_argument("-f", "--file", action="append", help="Archivos de contexto.")
     parser.add_argument("--update", action="store_true", help="Verifica en GitHub si hay una nueva versión y actualiza.")
+    parser.add_argument("--fetch", action="store_true", help="Muestra el resumen del sistema estilo Neofetch/Fastfetch.")
     parser.add_argument("-v", "--version", action="store_true", help="Muestra la versión instalada.")
     args = parser.parse_args()
 
@@ -1594,6 +1785,10 @@ def main():
 
     if args.list_models:
         listar_modelos(modelo_actual)
+        return
+
+    if args.fetch:
+        mostrar_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_fija)
         return
 
     mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
@@ -1743,6 +1938,9 @@ def main():
                     console.clear()
                     mostrar_banner(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, None)
                     console.print("[dim]✔ Conversación, skills y memoria de tareas reiniciadas desde cero.[/dim]\n")
+                    continue
+                if entrada.lower() in ['/fetch', '/neofetch', '/fastfetch']:
+                    mostrar_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_fija)
                     continue
                 if entrada.lower() == '/config':
                     mostrar_config(modelo_actual, temperatura_actual, base_prompt)
