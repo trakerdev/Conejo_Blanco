@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.4.1"
+CONEJO_VERSION="2.4.2"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -158,7 +158,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -949,26 +949,39 @@ def verificar_y_actualizar(forzar=False):
     console.print(f"\n[bold yellow]⚡ Descargando e iniciando actualización automática ({script_nombre})...[/bold yellow]\n")
 
     try:
+        if sys.platform == "win32":
+            update_dir = os.path.join(APP_DIR, "update")
+            os.makedirs(update_dir, exist_ok=True)
+            ruta_script = os.path.abspath(os.path.join(update_dir, script_nombre))
+            with open(ruta_script, "w", encoding="utf-8-sig", newline="\r\n") as f:
+                f.write(contenido_remoto)
+
+            comando_una_linea = f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass; & "{ruta_script}"'
+            console.print(Panel(
+                f"[bold green]✔ Actualización descargada correctamente en:[/bold green]\n"
+                f"[cyan]{ruta_script}[/cyan]\n\n"
+                f"[bold yellow]Para completar la actualización en Windows, copia y ejecuta este comando en tu terminal PowerShell:[/bold yellow]\n\n"
+                f"[bold white]{comando_una_linea}[/bold white]",
+                title="🪟 Instrucción de Actualización (Windows)",
+                border_style="cyan",
+                expand=False
+            ))
+            console.print()
+            return
+
         tmp_dir = tempfile.mkdtemp(prefix="conejo_update_")
         ruta_script = os.path.join(tmp_dir, script_nombre)
-        with open(ruta_script, "w", encoding="utf-8", newline="\r\n" if sys.platform == "win32" else "\n") as f:
+        with open(ruta_script, "w", encoding="utf-8", newline="\n") as f:
             f.write(contenido_remoto)
 
-        if sys.platform == "win32":
-            os.execvp("powershell.exe", [
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy", "Bypass",
-                "-File", ruta_script
-            ])
-        elif "com.termux" in os.environ.get("PREFIX", ""):
+        if "com.termux" in os.environ.get("PREFIX", ""):
             os.chmod(ruta_script, 0o755)
             os.execvp("/data/data/com.termux/files/usr/bin/bash", ["/data/data/com.termux/files/usr/bin/bash", ruta_script])
         else:
             os.chmod(ruta_script, 0o755)
             os.execvp("bash", ["bash", ruta_script])
     except Exception as e:
-        console.print(f"[bold red]Error al ejecutar el actualizador:[/bold red] {e}\n")
+        console.print(f"[bold red]Error al preparar/ejecutar el actualizador:[/bold red] {e}\n")
 
 def instalar_modelo_ollama(nombre_modelo, session):
     nombre_modelo = nombre_modelo.strip()
