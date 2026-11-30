@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.4.2"
+$CONEJO_VERSION = "2.4.3"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -10,44 +10,27 @@ $CliPyPath = Join-Path $AppDir "cli.py"
 $ConfigFile = Join-Path $AppDir "config.json"
 
 Write-Host ""
-Write-Host "      ███                                  ███     " -ForegroundColor Cyan
-Write-Host "    ██████                              ██████    " -ForegroundColor Cyan
-Write-Host "   ████████                            ████████   " -ForegroundColor Cyan
-Write-Host "  ███    ███                          ███    ███  " -ForegroundColor Cyan
-Write-Host "  ██      ███                        ███      ██  " -ForegroundColor Cyan
-Write-Host " ██        ███                      ███        ██ " -ForegroundColor Cyan
-Write-Host " ██    █    ███                    ███    █    ██ " -ForegroundColor Cyan
-Write-Host " ██   ███    ███                  ███    ███   ██ " -ForegroundColor Cyan
-Write-Host " ██    ███    ██                  ██    ███    ██ " -ForegroundColor Cyan
-Write-Host " ██     ███   ██                  ██   ███     ██ " -ForegroundColor Cyan
-Write-Host "  ██     ███  ██                  ██  ███     ██  " -ForegroundColor Cyan
-Write-Host "  ██      ███ ██                  ██ ███      ██  " -ForegroundColor Cyan
-Write-Host "   ██      ██ ██                  ██ ██      ██   " -ForegroundColor Cyan
-Write-Host "   ███     ██ ██      conejo      ██ ██     ███   " -ForegroundColor Cyan
-Write-Host "    ███    ██ ██      blanco      ██ ██    ███    " -ForegroundColor Cyan
-Write-Host "     ███   ██ ██     byTraker     ██ ██   ███     " -ForegroundColor Cyan
-Write-Host "      ███  ██ ██                  ██ ██  ███      " -ForegroundColor Cyan
-Write-Host "       ███ ██  ██    ████████    ██  ██ ███       " -ForegroundColor Cyan
-Write-Host "        █████  ████████████████████  █████        " -ForegroundColor Cyan
-Write-Host "         ████                        ████         " -ForegroundColor Cyan
-Write-Host "         ███                          ███         " -ForegroundColor Cyan
-Write-Host "        ███                            ███        " -ForegroundColor Cyan
-Write-Host "        ██  ████                  ████  ██        " -ForegroundColor Cyan
-Write-Host "       ███  █████                █████  ███       " -ForegroundColor Cyan
-Write-Host "       ██   █████                █████   ██       " -ForegroundColor Cyan
-Write-Host "       ██    ███                  ███    ██       " -ForegroundColor Cyan
-Write-Host "       ██                                ██       " -ForegroundColor Cyan
-Write-Host "      █████                            █████      " -ForegroundColor Cyan
-Write-Host " ██████████████      ██    ██      ██████████████ " -ForegroundColor Cyan
-Write-Host " ██   ██     ████     ██████     ████     ██   ██ " -ForegroundColor Cyan
-Write-Host "      ██              ██████              ██      " -ForegroundColor Cyan
-Write-Host "      ██████████       ████       ██████████      " -ForegroundColor Cyan
-Write-Host "    ███████            ████            ███████    " -ForegroundColor Cyan
-Write-Host "  ███    ███         ████████         ███    ███  " -ForegroundColor Cyan
-Write-Host "           █████     ██    ██     █████           " -ForegroundColor Cyan
-Write-Host "              ██████          ██████              " -ForegroundColor Cyan
-Write-Host "                 ████████████████                 " -ForegroundColor Cyan
-Write-Host "                     ████████" -ForegroundColor Cyan
+Write-Host "      ▄██▄                    ▄██▄      " -ForegroundColor Cyan
+Write-Host "     ██▀▀██                  ██▀▀██     " -ForegroundColor Cyan
+Write-Host "    ██     ██              ██     ██    " -ForegroundColor Cyan
+Write-Host "    ██ ▄    ██            ██    ▄ ██    " -ForegroundColor Cyan
+Write-Host "    ██ █    ██            ██    █ ██    " -ForegroundColor Cyan
+Write-Host "    ██ ▀    ██            ██    ▀ ██     " -ForegroundColor Cyan
+Write-Host "     ██    ██              ██    ██     " -ForegroundColor Cyan
+Write-Host "     ██    ██              ██    ██     " -ForegroundColor Cyan
+Write-Host "      ██    ██    ▄▄▄▄▄▄  ██    ██      " -ForegroundColor Cyan
+Write-Host "       ██     ████████████     ██       " -ForegroundColor Cyan
+Write-Host "        ██                    ██        " -ForegroundColor Cyan
+Write-Host "       ██                      ██       " -ForegroundColor Cyan
+Write-Host "       ██  ███            ███  ██       " -ForegroundColor Cyan
+Write-Host "       ██  ███            ███  ██       " -ForegroundColor Cyan
+Write-Host "      ▄██                      ██▄      " -ForegroundColor Cyan
+Write-Host "  ▄▄██████▄▄    ▀▄    ▄▀    ▄▄██████▄▄  " -ForegroundColor Cyan
+Write-Host "  ▀▀  ██  ▀▀█▄    ▀██▀    ▄█▀▀  ██  ▀▀  " -ForegroundColor Cyan
+Write-Host "      ████████     ██     ████████      " -ForegroundColor Cyan
+Write-Host "   ▄██▀    ▀██▄  ▄█▀▀█▄  ▄██▀    ▀██▄   " -ForegroundColor Cyan
+Write-Host "             ▀████████████▀             " -ForegroundColor Cyan
+Write-Host "                 ▀▀▀▀▀▀" -ForegroundColor Cyan
 Write-Host ""
 
 Write-Host "=== INSTALADOR / ACTUALIZADOR DE CONEJO BLANCO v$CONEJO_VERSION (WINDOWS 10 / 11) ===" -ForegroundColor Cyan
@@ -151,7 +134,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -231,44 +214,27 @@ INSTRUCCIONES_AGENTE_LITE = """Agente en {os_name} ({cwd}). Si es charla, respon
 ASCII_ART = r"""Conejo_blanco;
 by Traker"""
 
-RABBIT_BIG_ART = r"""      ███                                  ███     
-    ██████                              ██████    
-   ████████                            ████████   
-  ███    ███                          ███    ███  
-  ██      ███                        ███      ██  
- ██        ███                      ███        ██ 
- ██    █    ███                    ███    █    ██ 
- ██   ███    ███                  ███    ███   ██ 
- ██    ███    ██                  ██    ███    ██ 
- ██     ███   ██                  ██   ███     ██ 
-  ██     ███  ██                  ██  ███     ██  
-  ██      ███ ██                  ██ ███      ██  
-   ██      ██ ██                  ██ ██      ██   
-   ███     ██ ██      conejo      ██ ██     ███   
-    ███    ██ ██      blanco      ██ ██    ███    
-     ███   ██ ██     byTraker     ██ ██   ███     
-      ███  ██ ██                  ██ ██  ███      
-       ███ ██  ██    ████████    ██  ██ ███       
-        █████  ████████████████████  █████        
-         ████                        ████         
-         ███                          ███         
-        ███                            ███        
-        ██  ████                  ████  ██        
-       ███  █████                █████  ███       
-       ██   █████                █████   ██       
-       ██    ███                  ███    ██       
-       ██                                ██       
-      █████                            █████      
- ██████████████      ██    ██      ██████████████ 
- ██   ██     ████     ██████     ████     ██   ██ 
-      ██              ██████              ██      
-      ██████████       ████       ██████████      
-    ███████            ████            ███████    
-  ███    ███         ████████         ███    ███  
-           █████     ██    ██     █████           
-              ██████          ██████              
-                 ████████████████                 
-                     ████████"""
+RABBIT_BIG_ART = r"""      ▄██▄                    ▄██▄      
+     ██▀▀██                  ██▀▀██     
+    ██     ██              ██     ██    
+    ██ ▄    ██            ██    ▄ ██    
+    ██ █    ██            ██    █ ██    
+    ██ ▀    ██            ██    ▀ ██     
+     ██    ██              ██    ██     
+     ██    ██              ██    ██     
+      ██    ██    ▄▄▄▄▄▄  ██    ██      
+       ██     ████████████     ██       
+        ██                    ██        
+       ██                      ██       
+       ██  ███            ███  ██       
+       ██  ███            ███  ██       
+      ▄██                      ██▄      
+  ▄▄██████▄▄    ▀▄    ▄▀    ▄▄██████▄▄  
+  ▀▀  ██  ▀▀█▄    ▀██▀    ▄█▀▀  ██  ▀▀  
+      ████████     ██     ████████      
+   ▄██▀    ▀██▄  ▄█▀▀█▄  ▄██▀    ▀██▄   
+             ▀████████████▀             
+                 ▀▀▀▀▀▀"""
 
 BRAILLE_MAP = [
     [0x01, 0x08],
@@ -1339,22 +1305,24 @@ def obtener_info_sistema_fetch(modelo_actual, temperatura_actual, modo_agente, a
     return filas_info
 
 def mostrar_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_activa):
-    art_lines = RABBIT_BIG_ART.splitlines()
+    art_lines = [line.rstrip() for line in RABBIT_BIG_ART.splitlines() if line.strip()]
     info_lines = obtener_info_sistema_fetch(
         modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, modo_lite, skill_activa
     )
 
     tabla = Table.grid(padding=(0, 3))
     tabla.add_column(justify="left", no_wrap=True)
-    tabla.add_column(justify="left")
+    tabla.add_column(justify="left", overflow="fold")
 
-    art_render = Text("\n".join(art_lines), style="bold bright_white")
-    # Centrar verticalmente la columna derecha respecto al arte ASCII de 38 líneas
-    pad_top = max(0, (len(art_lines) - len(info_lines)) // 2)
+    total_rows = max(len(art_lines), len(info_lines))
+    pad_top = max(0, (total_rows - len(info_lines)) // 2)
     info_padded = ([""] * pad_top) + info_lines
-    info_render = Text.from_markup("\n".join(info_padded))
 
-    tabla.add_row(art_render, info_render)
+    for idx in range(total_rows):
+        art_cell = Text(art_lines[idx] if idx < len(art_lines) else "", style="bold bright_white", no_wrap=True)
+        info_cell = Text.from_markup(info_padded[idx] if idx < len(info_padded) else "")
+        tabla.add_row(art_cell, info_cell)
+
     console.print()
     console.print(tabla)
     console.print()
