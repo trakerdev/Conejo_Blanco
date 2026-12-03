@@ -15,6 +15,22 @@ by Traker
 
 ---
 
+## Capturas de pantalla
+
+### Elementary OS
+![Captura Elementary OS](screenshot_ele.png)
+
+### Debian core
+![Captura Debian Core](screenshot_deb.png)
+
+### Windows
+![Captura Windows](screenshot_win.png)
+
+### Debian Termux Android
+![Captura Termux Android](screenshot_ter.png)
+
+--
+
 ## ✨ Novedades Principales (v2.5.1)
 
 * **🗂️ Memoria de Tareas de Sesión (`/tareas`):** Registra automáticamente en `~/.conejo_blanco/memoria_tareas.json` los **archivos creados/modificados**, las **dependencias instaladas** (`pip`, `apt`, `npm`, `brew`, `pkg`, `winget`) y los **pasos realizados**, inyectándolos en el contexto del agente para que nunca pierda el hilo de lo que ya construyó.
