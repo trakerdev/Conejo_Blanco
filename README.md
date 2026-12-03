@@ -29,7 +29,7 @@ by Traker
 ### Termux Android
 ![Captura Termux Android](screenshot_ter.png)
 
---
+---
 
 ## ✨ Novedades Principales (v2.5.1)
 
