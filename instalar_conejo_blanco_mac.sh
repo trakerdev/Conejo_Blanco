@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.4.3"
+CONEJO_VERSION="2.5.1"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -149,13 +149,14 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.4.3"
+VERSION = "2.5.1"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
 OLLAMA_CHAT_URL = f"{OLLAMA_BASE}/api/chat"
 OLLAMA_TAGS_URL = f"{OLLAMA_BASE}/api/tags"
 OLLAMA_PULL_URL = f"{OLLAMA_BASE}/api/pull"
+OLLAMA_DELETE_URL = f"{OLLAMA_BASE}/api/delete"
 
 APP_DIR = os.path.expanduser("~/.conejo_blanco")
 HISTORY_FILE = os.path.join(APP_DIR, "historial_prompts")
@@ -271,7 +272,8 @@ COMANDOS_INTERNOS = {
     "/historial": "Muestra el historial de comandos ejecutados en terminal con duración y estado",
     "/procesos": "Muestra procesos ejecutándose en segundo plano y permite consultar su salida",
     "/instalar": "Descarga e instala un modelo nuevo en Ollama (ej. /instalar qwen2.5-coder:3b)",
-    "/modelos": "Lista los modelos descargados localmente en Ollama",
+    "/desinstalar": "Muestra los modelos enumerados para elegir cuál eliminar de Ollama",
+    "/modelos": "Muestra los modelos instalados enumerados para cambiar de modelo",
     "/modelo": "Cambia el modelo activo e inicia un chat limpio (ej. /modelo qwen2.5-coder:3b)",
     "/actualizar": "Verifica en GitHub si hay una versión nueva y actualiza este sistema",
     "/memoria": "Muestra los hechos y preferencias recordadas sobre ti",
@@ -1024,6 +1026,63 @@ def instalar_modelo_ollama(nombre_modelo, session):
     console.print()
     return None
 
+def desinstalar_modelo_ollama(nombre_modelo, modelo_actual, session):
+    nombre_modelo = nombre_modelo.strip()
+    if not nombre_modelo:
+        modelos = listar_modelos(modelo_actual, mostrar_pie=False)
+        if not modelos:
+            return None
+        entrada = session.prompt([('class:prompt', f'Escribe el número del modelo que quieres desinstalar [1-{len(modelos)}] (Enter para cancelar): ')]).strip()
+        if not entrada:
+            console.print("[dim]✖ Operación cancelada.[/dim]\n")
+            return None
+        if not entrada.isdigit():
+            console.print("[yellow]✖ Debes escribir un número válido de la lista.[/yellow]\n")
+            return None
+        idx = int(entrada)
+        if not (1 <= idx <= len(modelos)):
+            console.print(f"[yellow]✖ Número fuera de rango. Elige entre 1 y {len(modelos)}.[/yellow]\n")
+            return None
+        nombre_modelo = modelos[idx - 1].get("name", "")
+    elif nombre_modelo.isdigit():
+        modelos = obtener_modelos_locales()
+        idx = int(nombre_modelo)
+        if 1 <= idx <= len(modelos):
+            nombre_modelo = modelos[idx - 1].get("name", "")
+        else:
+            console.print(f"[yellow]✖ Número fuera de rango. Elige entre 1 y {len(modelos)}.[/yellow]\n")
+            return None
+
+    if not validar_modelo(nombre_modelo):
+        console.print(f"[red]✖ El modelo '[bold]{nombre_modelo}[/bold]' no está instalado localmente en Ollama.[/red]\n")
+        return None
+
+    es_activo = (nombre_modelo == modelo_actual or f"{nombre_modelo}:latest" == modelo_actual or nombre_modelo == f"{modelo_actual}:latest")
+    aviso_activo = "\n[bold red]⚠ Este es el modelo que tienes ACTIVO en este momento.[/bold red]" if es_activo else ""
+
+    console.print(Panel(
+        f"[bold yellow]Se eliminará permanentemente del disco el modelo:[/bold yellow] [bold white]{nombre_modelo}[/bold white]{aviso_activo}",
+        title="🗑️ Desinstalar Modelo de Ollama",
+        border_style="yellow",
+        expand=False
+    ))
+    resp = session.prompt([('class:prompt', f'¿Confirmas eliminar {nombre_modelo}? [s/N]: ')]).strip().lower()
+    if resp not in ["s", "si", "sí", "y", "yes"]:
+        console.print("[dim]✖ Operación cancelada.[/dim]\n")
+        return None
+
+    try:
+        r = requests.delete(OLLAMA_DELETE_URL, json={"name": nombre_modelo}, timeout=30)
+        if r.status_code == 200:
+            console.print(f"[green]✔ Modelo [bold]{nombre_modelo}[/bold] desinstalado correctamente.[/green]\n")
+            return nombre_modelo
+        else:
+            console.print(f"[bold red]✖ Error al desinstalar '{nombre_modelo}':[/bold red] HTTP {r.status_code} - {r.text}\n")
+            return None
+    except Exception as exc:
+        console.print(f"[bold red]✖ Error de conexión con Ollama:[/bold red] {exc}\n")
+        return None
+
 def cargar_memoria_largo_plazo():
     if not os.path.isfile(MEMORY_FILE):
         return []
@@ -1200,7 +1259,7 @@ class ConejoCompleter(Completer):
             for comp in self.path_completer.get_completions(sub_doc, complete_event):
                 yield comp
             return
-        if texto.lower().startswith("/modelo "):
+        if texto.lower().startswith("/modelo ") or texto.lower().startswith("/desinstalar "):
             prefijo = texto.split(" ", 1)[1].lower()
             for m in obtener_modelos_locales():
                 nombre = m.get("name", "")
@@ -1357,7 +1416,7 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
         f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
         f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
-        f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
+        f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
         f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
@@ -1387,26 +1446,52 @@ def obtener_modelos_locales():
     except Exception:
         return []
 
-def listar_modelos(modelo_actual):
+def listar_modelos(modelo_actual, mostrar_pie=True):
     modelos = obtener_modelos_locales()
     if not modelos:
         console.print("[yellow]No se encontraron modelos descargados en Ollama.[/yellow]\n")
-        return
+        return []
     tabla = Table(title="Modelos Locales en Ollama", border_style="cyan")
+    tabla.add_column("#", justify="right", style="bold yellow", width=4)
     tabla.add_column("Estado", justify="center", style="green")
     tabla.add_column("Nombre del Modelo", style="bold white")
     tabla.add_column("Tamaño", justify="right", style="cyan")
     tabla.add_column("Parámetros", style="dim")
-    for m in modelos:
+    for idx, m in enumerate(modelos, 1):
         nombre = m.get("name", "desconocido")
         tamano_gb = m.get("size", 0) / (1024 ** 3)
         detalles = m.get("details", {})
         info_extra = f"{detalles.get('parameter_size', '?')} ({detalles.get('quantization_level', '?')})"
         activo = "● Activo" if nombre == modelo_actual or nombre == f"{modelo_actual}:latest" else ""
-        tabla.add_row(activo, nombre, f"{tamano_gb:.2f} GB", info_extra)
+        tabla.add_row(str(idx), activo, nombre, f"{tamano_gb:.2f} GB", info_extra)
     console.print()
     console.print(tabla)
-    console.print("[dim]Usa [bold yellow]/instalar <modelo>[/bold yellow] para descargar uno nuevo o [bold yellow]/modelo <nombre>[/bold yellow] para cambiar.[/dim]\n")
+    if mostrar_pie:
+        console.print("[dim]Usa [bold yellow]/instalar <modelo>[/bold yellow] para descargar uno nuevo o [bold yellow]/desinstalar[/bold yellow] para eliminar.[/dim]\n")
+    else:
+        console.print()
+    return modelos
+
+def seleccionar_modelo_por_numero(modelo_actual, session):
+    modelos = listar_modelos(modelo_actual, mostrar_pie=False)
+    if not modelos:
+        return None
+    entrada = session.prompt([('class:prompt', f'Escribe el número del modelo al que quieres cambiar [1-{len(modelos)}] (Enter para cancelar): ')]).strip()
+    if not entrada:
+        console.print("[dim]Cambio de modelo cancelado.[/dim]\n")
+        return None
+    if not entrada.isdigit():
+        console.print("[yellow]✖ Debes escribir un número válido de la lista.[/yellow]\n")
+        return None
+    idx = int(entrada)
+    if not (1 <= idx <= len(modelos)):
+        console.print(f"[yellow]✖ Número fuera de rango. Elige entre 1 y {len(modelos)}.[/yellow]\n")
+        return None
+    elegido = modelos[idx - 1].get("name", "")
+    if elegido == modelo_actual or elegido == f"{modelo_actual}:latest":
+        console.print(f"[cyan]ℹ Ya tienes activo el modelo [bold]{elegido}[/bold].[/cyan]\n")
+        return None
+    return elegido
 
 def validar_modelo(nombre_modelo):
     nombres = [m.get("name", "") for m in obtener_modelos_locales()]
@@ -1731,7 +1816,7 @@ def iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite=False, skill_no
 def main():
     config = cargar_configuracion()
 
-    parser = argparse.ArgumentParser(prog="conejo_blanco", description="Agente y Cliente CLI local para Ollama con memoria persistente.")
+    parser = argparse.ArgumentParser(prog="conejo", description="Agente y Cliente CLI local para Ollama con memoria persistente.")
     parser.add_argument("prompt", nargs="*", help="Instrucción directa.")
     parser.add_argument("-m", "--model", default=config["default_model"], help="Modelo local.")
     parser.add_argument("-t", "--temperature", type=float, default=float(config["temperature"]), help="Temperatura.")
@@ -1843,6 +1928,18 @@ def main():
                         mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite)
                         console.print(f"[green]✔ Modelo activo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio).[/green]\n")
                     continue
+                if entrada.lower() == '/desinstalar' or entrada.lower().startswith('/desinstalar '):
+                    modelo_a_borrar = entrada[12:].strip() if len(entrada) > 12 else ""
+                    eliminado = desinstalar_modelo_ollama(modelo_a_borrar, modelo_actual, session)
+                    if eliminado and (eliminado == modelo_actual or f"{eliminado}:latest" == modelo_actual or eliminado == f"{modelo_actual}:latest"):
+                        restantes = obtener_modelos_locales()
+                        if restantes:
+                            modelo_actual = restantes[0].get("name", modelo_actual)
+                            mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
+                            console.print(f"[cyan]ℹ Modelo activo cambiado automáticamente a [bold]{modelo_actual}[/bold].[/cyan]\n")
+                        else:
+                            console.print("[yellow]⚠ No quedan modelos locales instalados. Usa [bold]/instalar <modelo>[/bold] antes de chatear.[/yellow]\n")
+                    continue
                 if entrada.lower() == '/tareas':
                     mostrar_memoria_tareas()
                     continue
@@ -1938,17 +2035,33 @@ def main():
                         console.print("[yellow]Valor inválido. Ej: /temp 0.2[/yellow]\n")
                     continue
                 if entrada.lower() in ['/modelos', '/models']:
-                    listar_modelos(modelo_actual)
+                    elegido = seleccionar_modelo_por_numero(modelo_actual, session)
+                    if elegido:
+                        modelo_actual = elegido
+                        mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
+                        console.print(f"[green]✔ Modelo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio iniciado).[/green]\n")
                     continue
                 if entrada.lower() == '/guardar' or entrada.lower().startswith('/guardar '):
                     archivo_destino = entrada[8:].strip() if len(entrada) > 8 else None
                     exportar_markdown(mensajes, modelo_actual, temperatura_actual, archivo_destino)
                     continue
-                if entrada.lower().startswith('/modelo '):
-                    nuevo_modelo = entrada[8:].strip()
+                if entrada.lower() == '/modelo' or entrada.lower().startswith('/modelo '):
+                    nuevo_modelo = entrada[8:].strip() if len(entrada) > 8 else ""
+                    if not nuevo_modelo:
+                        elegido = seleccionar_modelo_por_numero(modelo_actual, session)
+                        if elegido:
+                            modelo_actual = elegido
+                            mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
+                            console.print(f"[green]✔ Modelo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio iniciado).[/green]\n")
+                        continue
+                    if nuevo_modelo.isdigit():
+                        modelos_loc = obtener_modelos_locales()
+                        idx = int(nuevo_modelo)
+                        if 1 <= idx <= len(modelos_loc):
+                            nuevo_modelo = modelos_loc[idx - 1].get("name", "")
                     if validar_modelo(nuevo_modelo):
                         modelo_actual = nuevo_modelo
-                        mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite)
+                        mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
                         console.print(f"[green]✔ Modelo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio iniciado).[/green]\n")
                     else:
                         console.print(f"[red]✖ El modelo '{nuevo_modelo}' no está instalado.[/red]")
@@ -2004,15 +2117,17 @@ exec "$HOME/.conejo_blanco/venv/bin/python3" "$HOME/.conejo_blanco/cli.py" "$@"'
 
 if [ -w "$BIN_DIR" ]; then
     printf "%s
-" "$LAUNCHER_SCRIPT" > "$BIN_DIR/conejo_blanco"
-    chmod +x "$BIN_DIR/conejo_blanco"
+" "$LAUNCHER_SCRIPT" > "$BIN_DIR/conejo"
+    rm -f "$BIN_DIR/conejo_blanco"
+    chmod +x "$BIN_DIR/conejo"
 else
     sudo bash -c "printf '%s
-' '$LAUNCHER_SCRIPT' > "$BIN_DIR/conejo_blanco""
-    sudo chmod +x "$BIN_DIR/conejo_blanco"
+' '$LAUNCHER_SCRIPT' > "$BIN_DIR/conejo""
+    sudo rm -f "$BIN_DIR/conejo_blanco"
+    chmod +x "$BIN_DIR/conejo"
 fi
-echo -e "${VERDE}✔ Scripts de ejecución actualizados en ${BIN_DIR}/conejo_blanco.${RESET}\n"
+echo -e "${VERDE}✔ Scripts de ejecución actualizados en ${BIN_DIR}/conejo.${RESET}\n"
 
 echo -e "${CIAN}${NEGRITA}========================================================================${RESET}"
-echo -e "${VERDE}${NEGRITA}Elige la pildora correcta, ejecuta el comando conejo_blanco para iniciar${RESET}"
+echo -e "${VERDE}${NEGRITA}Elige la pildora correcta, ejecuta el comando conejo para iniciar${RESET}"
 echo -e "${CIAN}${NEGRITA}========================================================================${RESET}"

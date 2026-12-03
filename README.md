@@ -1,11 +1,11 @@
-# 🐇 Conejo Blanco CLI & Terminal Agent (v2.4.3)
+# 🐇 Conejo Blanco CLI & Terminal Agent (v2.5.1)
 
 ```text
 Conejo_blanco;
 by Traker
 ```
 
-![Versión](https://img.shields.io/badge/Versión-v2.4.3-brightgreen.svg)
+![Versión](https://img.shields.io/badge/Versión-v2.5.1-brightgreen.svg)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-blueviolet.svg)
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg?logo=python&logoColor=white)
 ![Motor](https://img.shields.io/badge/Motor-Ollama%20Local-black.svg)
@@ -15,7 +15,7 @@ by Traker
 
 ---
 
-## ✨ Novedades Principales (v2.4.3)
+## ✨ Novedades Principales (v2.5.1)
 
 * **🗂️ Memoria de Tareas de Sesión (`/tareas`):** Registra automáticamente en `~/.conejo_blanco/memoria_tareas.json` los **archivos creados/modificados**, las **dependencias instaladas** (`pip`, `apt`, `npm`, `brew`, `pkg`, `winget`) y los **pasos realizados**, inyectándolos en el contexto del agente para que nunca pierda el hilo de lo que ya construyó.
 * **🔄 Ejecución Asíncrona No Bloqueante (`/procesos`):** Si un comando tarda más de 10 segundos (compilaciones, descargas pesadas, servidores), puedes enviarlo a segundo plano con `Ctrl+C` para seguir conversando mientras la onda Braille sigue trabajando en paralelo.
@@ -32,8 +32,18 @@ by Traker
 | :--- | :--- | :--- |
 | `instalar_conejo_blanco_linux.sh` | **Linux** (Debian/Ubuntu/elementary OS) | Instalador/actualizador en Bash con soporte `apt`, detección de `SUDO_USER` y lanzador global en `/usr/local/bin`. |
 | `instalar_conejo_blanco_mac.sh` | **macOS** (Apple Silicon / Intel) | Instalador/actualizador mediante Homebrew (`brew`) con soporte Metal GPU y registro automático en `/opt/homebrew/bin` o `/usr/local/bin`. |
-| `instalar_conejo_blanco_windows.ps1` | **Windows 10 / 11** | Instalador/actualizador en PowerShell mediante `winget` con registro automático en el `PATH` del usuario (`conejo_blanco.cmd`). |
+| `instalar_conejo_blanco_windows.ps1` | **Windows 10 / 11** | Instalador/actualizador en PowerShell mediante `winget` con registro automático en el `PATH` del usuario (`conejo.cmd`). |
 | `instalar_conejo_blanco_android_termux.sh` | **Android** (Termux) | Instalador/actualizador nativo sin `sudo` mediante `pkg` y registro en `$PREFIX/bin`. |
+
+---
+
+## ⚡ Invocación Rápida
+
+Una vez instalado, abre cualquier terminal y ejecuta simplemente:
+```bash
+conejo
+```
+También admite argumentos directos como `conejo -a` (modo agente), `conejo --lite` o `conejo --fetch`.
 
 ---
 
@@ -87,7 +97,8 @@ chmod +x instalar_conejo_blanco_android_termux.sh
 | `/historial` | Muestra el registro de comandos ejecutados con su estado, duración y resumen de salida. |
 | `/procesos` | Lista los procesos enviados a segundo plano con su tiempo restante y resultado. |
 | `/instalar <modelo>` | Descarga e instala un modelo nuevo mediante Ollama con progreso en vivo (usa `Tab` para sugerencias). |
-| `/modelos` | Lista los modelos locales descargados en Ollama. |
+| `/desinstalar [modelo\|#]` | Muestra la tabla enumerada de modelos y pide el número del que deseas eliminar (también acepta nombre o número directo). |
+| `/modelos` | Muestra la tabla enumerada de modelos instalados y permite escribir el número al que deseas cambiar. |
 | `/modelo <nombre>` | Cambia el modelo activo e inicia un nuevo chat limpio conservando tu memoria persistente. |
 | `/actualizar` | Verifica en GitHub si hay una nueva versión, descarga el instalador de tu SO y actualiza (`--forzar` reinstala). |
 | `/memoria` | Muestra los hechos y preferencias guardadas en `memoria_usuario.json`. |
@@ -105,6 +116,6 @@ chmod +x instalar_conejo_blanco_android_termux.sh
 
 ## 🗑️ Desinstalación
 
-* **Linux / macOS:** `rm -rf ~/.conejo_blanco && sudo rm -f /usr/local/bin/conejo_blanco /opt/homebrew/bin/conejo_blanco`
-* **Android (Termux):** `rm -rf ~/.conejo_blanco $PREFIX/bin/conejo_blanco`
+* **Linux / macOS:** `rm -rf ~/.conejo_blanco && sudo rm -f /usr/local/bin/conejo /opt/homebrew/bin/conejo`
+* **Android (Termux):** `rm -rf ~/.conejo_blanco $PREFIX/bin/conejo`
 * **Windows (PowerShell):** `Remove-Item -Recurse -Force "$env:USERPROFILE\.conejo_blanco"`
