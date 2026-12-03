@@ -26,7 +26,7 @@ by Traker
 ### Windows
 ![Captura Windows](screenshot_win.png)
 
-### Debian Termux Android
+### Termux Android
 ![Captura Termux Android](screenshot_ter.png)
 
 --
