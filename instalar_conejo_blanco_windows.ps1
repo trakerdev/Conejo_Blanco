@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.6.3"
+$CONEJO_VERSION = "2.6.4"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -134,7 +134,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.3"
+VERSION = "2.6.4"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -419,26 +419,54 @@ def instalar_modulo_voz():
         return False
     os.makedirs(VOICE_DIR, exist_ok=True)
     console.print("[cyan]🎙️ Instalando módulo de voz local offline (Faster-Whisper Base + Piper TTS)...[/cyan]")
-    console.print("[dim]Esto instala los paquetes compatibles en el entorno virtual de Conejo Blanco (~220 MB).[/dim]\n")
+    console.print("[dim]Descargando paquetes precompilados en el entorno virtual de Conejo Blanco (~220 MB)...[/dim]\n")
 
-    paquetes = ["faster-whisper>=1.1.0", "av<14.0.0", "piper-tts", "sounddevice", "scipy", "numpy"]
-    with Live(render_onda_animada(0, "Instalando librerías de audio y voz en venv..."), console=console, refresh_per_second=16) as live:
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "pip", "install", "--quiet", "--upgrade"] + paquetes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True
-        )
+    paquetes = ["faster-whisper>=1.1.0", "piper-tts", "sounddevice", "scipy", "numpy"]
+    cmd_pip = [
+        sys.executable, "-m", "pip", "install",
+        "--upgrade", "--prefer-binary", "--disable-pip-version-check", "--progress-bar", "off"
+    ] + paquetes
+
+    estado_pip = {"linea": "Resolviendo dependencias de audio y voz...", "log": []}
+
+    proc = subprocess.Popen(
+        cmd_pip,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1
+    )
+
+    def _drenar_salida_pip():
+        try:
+            for raw_line in iter(proc.stdout.readline, ""):
+                linea = raw_line.strip()
+                if linea:
+                    estado_pip["log"].append(linea)
+                    if len(estado_pip["log"]) > 40:
+                        estado_pip["log"].pop(0)
+                    if linea.startswith(("Collecting ", "Downloading ", "Installing collected ", "Successfully installed")):
+                        estado_pip["linea"] = linea[:72]
+        except Exception:
+            pass
+
+    hilo_lector = threading.Thread(target=_drenar_salida_pip, daemon=True)
+    hilo_lector.start()
+
+    with Live(render_onda_animada(0, estado_pip["linea"]), console=console, refresh_per_second=16) as live:
         tick = 0
         while proc.poll() is None:
-            live.update(render_onda_animada(tick, "Instalando faster-whisper, av, piper-tts y sounddevice..."))
+            live.update(render_onda_animada(tick, estado_pip["linea"]))
             tick += 1
             time.sleep(0.06)
+        hilo_lector.join(timeout=2)
         live.update(Text(""))
 
     if proc.returncode != 0:
-        err = proc.stderr.read() if proc.stderr else ""
-        console.print(f"[bold red]✖ Error al instalar paquetes de voz:[/bold red]\n{err[:600]}")
+        err = "\n".join(estado_pip["log"][-12:])
+        console.print(f"[bold red]✖ Error al instalar paquetes de voz:[/bold red]\n{err[:800]}")
         if sys.platform.startswith("linux"):
             console.print("[yellow]Tip Linux:[/yellow] Si falla sounddevice/PortAudio, ejecuta: [cyan]sudo apt install -y libportaudio2 alsa-utils[/cyan]\n")
         return False
