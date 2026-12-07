@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.6.0"
+CONEJO_VERSION="2.6.1"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -141,7 +141,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.0"
+VERSION = "2.6.1"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -323,12 +323,23 @@ def formatear_tiempo(segundos):
 # ==========================================================
 # MÓDULO DE VOZ LOCAL OFFLINE (STT: faster-whisper | TTS: piper-tts)
 # ==========================================================
+def _importar_piper_voice():
+    try:
+        from piper_tts.voice import PiperVoice
+        return PiperVoice
+    except ImportError:
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            from piper.voice import PiperVoice
+            return PiperVoice
+
 def verificar_dependencias_voz():
     try:
         import sounddevice  # noqa: F401
         import scipy.io.wavfile  # noqa: F401
         import faster_whisper  # noqa: F401
-        import piper  # noqa: F401
+        _importar_piper_voice()
     except ImportError:
         return False
     onnx_path = os.path.join(VOICE_DIR, f"{PIPER_VOZ_NOMBRE}.onnx")
@@ -338,9 +349,10 @@ def verificar_dependencias_voz():
 def instalar_modulo_voz():
     os.makedirs(VOICE_DIR, exist_ok=True)
     console.print("[cyan]🎙️ Instalando módulo de voz local offline (Faster-Whisper + Piper TTS)...[/cyan]")
-    console.print("[dim]Esto instala los paquetes en el entorno virtual de Conejo Blanco (~150 MB en total).[/dim]\n")
+    console.print("[dim]Esto instala los paquetes compatibles en el entorno virtual de Conejo Blanco (~150 MB).[/dim]\n")
 
-    paquetes = ["faster-whisper", "piper-tts", "sounddevice", "scipy", "numpy"]
+    # av<14 evita el error "open() got an unexpected keyword argument 'metadata_errors'" en faster-whisper
+    paquetes = ["faster-whisper>=1.1.0", "av<14.0.0", "piper-tts", "sounddevice", "scipy", "numpy"]
     with Live(render_onda_animada(0, "Instalando librerías de audio y voz en venv..."), console=console, refresh_per_second=16) as live:
         proc = subprocess.Popen(
             [sys.executable, "-m", "pip", "install", "--quiet", "--upgrade"] + paquetes,
@@ -350,7 +362,7 @@ def instalar_modulo_voz():
         )
         tick = 0
         while proc.poll() is None:
-            live.update(render_onda_animada(tick, "Instalando faster-whisper, piper-tts y sounddevice..."))
+            live.update(render_onda_animada(tick, "Instalando faster-whisper, av, piper-tts y sounddevice..."))
             tick += 1
             time.sleep(0.06)
         live.update(Text(""))
@@ -397,7 +409,7 @@ def limpiar_texto_para_voz(texto):
     return limpio
 
 def hablar_respuesta_tts(texto):
-    """Sintetiza y reproduce en voz alta la respuesta usando Piper TTS local."""
+    """Sintetiza y reproduce en voz alta la respuesta usando Piper TTS local (compatible con Piper 1.2 y 1.3+)."""
     texto_hablado = limpiar_texto_para_voz(texto)
     if not texto_hablado:
         return
@@ -408,24 +420,47 @@ def hablar_respuesta_tts(texto):
         import wave
         import numpy as np
         import sounddevice as sd
-        from piper.voice import PiperVoice
 
+        PiperVoice = _importar_piper_voice()
         voz = PiperVoice.load(onnx_path)
+        sample_rate = getattr(getattr(voz, "config", None), "sample_rate", 22050)
+
         tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
         tmp_wav_path = tmp_wav.name
         tmp_wav.close()
 
-        with wave.open(tmp_wav_path, "wb") as wav_file:
-            voz.synthesize(texto_hablado, wav_file)
+        # En Piper >=1.3 synthesize() devuelve AudioChunks o escribe en WAV si se configuran canales/rate
+        if hasattr(voz, "synthesize_wav"):
+            with wave.open(tmp_wav_path, "wb") as wav_file:
+                wav_file.setnchannels(1)
+                wav_file.setsampwidth(2)
+                wav_file.setframerate(sample_rate)
+                voz.synthesize_wav(texto_hablado, wav_file)
+        else:
+            with wave.open(tmp_wav_path, "wb") as wav_file:
+                wav_file.setnchannels(1)
+                wav_file.setsampwidth(2)
+                wav_file.setframerate(sample_rate)
+                res = voz.synthesize(texto_hablado, wav_file)
+                # Si devuelve un generador de AudioChunk (piper-tts >=1.3 sin write directo)
+                if res is not None:
+                    for chunk in res:
+                        audio_bytes = getattr(chunk, "audio_int16_bytes", None)
+                        if audio_bytes:
+                            wav_file.writeframes(audio_bytes)
 
         with wave.open(tmp_wav_path, "rb") as wf:
             fs = wf.getframerate()
             frames = wf.readframes(wf.getnframes())
             audio_np = np.frombuffer(frames, dtype=np.int16)
 
-        sd.play(audio_np, samplerate=fs)
-        sd.wait()
-        os.remove(tmp_wav_path)
+        if len(audio_np) > 0:
+            sd.play(audio_np, samplerate=fs)
+            sd.wait()
+        try:
+            os.remove(tmp_wav_path)
+        except Exception:
+            pass
     except Exception as exc:
         console.print(f"[dim yellow]⚠ No se pudo reproducir el audio TTS: {exc}[/dim yellow]")
 
@@ -479,8 +514,17 @@ def grabar_y_transcribir_stt(session):
     with Live(render_onda_animada(0, "Transcribiendo voz con Whisper local..."), console=console, refresh_per_second=16) as live:
         try:
             modelo_stt = WhisperModel("tiny", device="cpu", compute_type="int8", download_root=VOICE_DIR)
-            segmentos, _ = modelo_stt.transcribe(tmp_wav_path, language="es", beam_size=1)
-            texto_transcrito = " ".join(seg.text.strip() for seg in segmentos).strip()
+            # Pasar ruta o archivo binario directo; si PyAV falla con metadata_errors, reintentar con numpy float32
+            try:
+                segmentos, _ = modelo_stt.transcribe(tmp_wav_path, language="es", beam_size=1)
+                texto_transcrito = " ".join(seg.text.strip() for seg in segmentos).strip()
+            except TypeError as te:
+                if "metadata_errors" in str(te):
+                    audio_f32 = audio_total.flatten().astype(np.float32) / 32768.0
+                    segmentos, _ = modelo_stt.transcribe(audio_f32, language="es", beam_size=1)
+                    texto_transcrito = " ".join(seg.text.strip() for seg in segmentos).strip()
+                else:
+                    raise
         except Exception as exc:
             live.update(Text(""))
             console.print(f"[bold red]✖ Error al transcribir audio:[/bold red] {exc}\n")

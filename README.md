@@ -1,11 +1,11 @@
-# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.0)
+# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.1)
 
 ```text
 Conejo_blanco;
 by Traker
 ```
 
-![Versión](https://img.shields.io/badge/Versión-v2.6.0-brightgreen.svg)
+![Versión](https://img.shields.io/badge/Versión-v2.6.1-brightgreen.svg)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-blueviolet.svg)
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg?logo=python&logoColor=white)
 ![Motor](https://img.shields.io/badge/Motor-Ollama%20Local-black.svg)
@@ -31,7 +31,7 @@ by Traker
 
 ---
 
-## ✨ Novedades Principales (v2.6.0)
+## ✨ Novedades Principales (v2.6.1)
 
 * **🎙️ Interacción Bidireccional por Voz 100% Offline (`/voz` e `/instalar_voz`):** Escucha tu voz desde el micrófono con **Faster-Whisper (`tiny` int8)** y responde en voz alta en español natural mediante **Piper TTS (`es_MX-claude-high`)**, filtrando etiquetas técnicas y bloques de código para una lectura fluida.
 * **🔢 Selección Numerada en `/modelos` y `/desinstalar`:** Despliega la lista numerada de modelos instalados para cambiar o eliminar cualquier modelo escribiendo únicamente su número.
