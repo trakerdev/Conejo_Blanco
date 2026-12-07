@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.5.1"
+CONEJO_VERSION="2.6.0"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -141,7 +141,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.5.1"
+VERSION = "2.6.0"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -158,7 +158,11 @@ SESSION_LOG_FILE = os.path.join(APP_DIR, "historial_sesiones.jsonl")
 TERMINAL_LOG_FILE = os.path.join(APP_DIR, "historial_terminal.jsonl")
 TASK_MEMORY_FILE = os.path.join(APP_DIR, "memoria_tareas.json")
 SKILLS_DIR = os.path.join(APP_DIR, "skills")
+VOICE_DIR = os.path.join(APP_DIR, "voz")
 OLLAMA_LOG = os.path.join(APP_DIR, "ollama_serve.log")
+
+PIPER_VOZ_NOMBRE = "es_MX-claude-high"
+PIPER_VOZ_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high"
 
 TIMEOUT_MAXIMO_SEGUNDOS = 300  # 5 minutos máximo (countdown 05:00 -> 00:00)
 
@@ -257,6 +261,8 @@ COMANDOS_INTERNOS = {
     "/agente": "Activa/desactiva el modo agente ejecutor con plan de acción",
     "/lite": "Activa/desactiva el modo ultrarrápido (sin memoria pesada, ideal para respuestas al instante)",
     "/auto": "Activa/desactiva la ejecución automática (mantiene protección ante comandos peligrosos)",
+    "/voz": "Activa/desactiva el modo conversación por voz (escucha por micrófono y responde hablando)",
+    "/instalar_voz": "Instala los modelos ligeros offline de voz (Faster-Whisper STT + Piper TTS en español)",
     "/skills": "Lista las skills especializadas disponibles en ~/.conejo_blanco/skills/",
     "/skill": "Activa o desactiva una skill en la sesión actual (ej. /skill ffmpeg o /skill off)",
     "/crear_skill": "Crea una plantilla de skill nueva en ~/.conejo_blanco/skills/ (ej. /crear_skill nginx)",
@@ -313,6 +319,182 @@ def formatear_tiempo(segundos):
     segs = segundos % 60
     return f"{mins:02d}:{segs:02d}"
 
+
+# ==========================================================
+# MÓDULO DE VOZ LOCAL OFFLINE (STT: faster-whisper | TTS: piper-tts)
+# ==========================================================
+def verificar_dependencias_voz():
+    try:
+        import sounddevice  # noqa: F401
+        import scipy.io.wavfile  # noqa: F401
+        import faster_whisper  # noqa: F401
+        import piper  # noqa: F401
+    except ImportError:
+        return False
+    onnx_path = os.path.join(VOICE_DIR, f"{PIPER_VOZ_NOMBRE}.onnx")
+    json_path = os.path.join(VOICE_DIR, f"{PIPER_VOZ_NOMBRE}.onnx.json")
+    return os.path.isfile(onnx_path) and os.path.isfile(json_path)
+
+def instalar_modulo_voz():
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    console.print("[cyan]🎙️ Instalando módulo de voz local offline (Faster-Whisper + Piper TTS)...[/cyan]")
+    console.print("[dim]Esto instala los paquetes en el entorno virtual de Conejo Blanco (~150 MB en total).[/dim]\n")
+
+    paquetes = ["faster-whisper", "piper-tts", "sounddevice", "scipy", "numpy"]
+    with Live(render_onda_animada(0, "Instalando librerías de audio y voz en venv..."), console=console, refresh_per_second=16) as live:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "pip", "install", "--quiet", "--upgrade"] + paquetes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True
+        )
+        tick = 0
+        while proc.poll() is None:
+            live.update(render_onda_animada(tick, "Instalando faster-whisper, piper-tts y sounddevice..."))
+            tick += 1
+            time.sleep(0.06)
+        live.update(Text(""))
+
+    if proc.returncode != 0:
+        err = proc.stderr.read() if proc.stderr else ""
+        console.print(f"[bold red]✖ Error al instalar paquetes de voz:[/bold red]\n{err[:600]}")
+        if sys.platform.startswith("linux"):
+            console.print("[yellow]Tip Linux:[/yellow] Si falla sounddevice/PortAudio, ejecuta: [cyan]sudo apt install -y libportaudio2 alsa-utils[/cyan]\n")
+        return False
+
+    archivos_voz = [
+        (f"{PIPER_VOZ_NOMBRE}.onnx", f"{PIPER_VOZ_BASE_URL}/{PIPER_VOZ_NOMBRE}.onnx?download=true"),
+        (f"{PIPER_VOZ_NOMBRE}.onnx.json", f"{PIPER_VOZ_BASE_URL}/{PIPER_VOZ_NOMBRE}.onnx.json?download=true"),
+    ]
+    for nombre_arch, url in archivos_voz:
+        destino = os.path.join(VOICE_DIR, nombre_arch)
+        if os.path.isfile(destino) and os.path.getsize(destino) > 1000:
+            continue
+        console.print(f"[cyan]⬇️ Descargando modelo de voz en español ({nombre_arch})...[/cyan]")
+        try:
+            with requests.get(url, stream=True, timeout=180) as r:
+                r.raise_for_status()
+                with open(destino, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=65536):
+                        if chunk:
+                            f.write(chunk)
+        except Exception as exc:
+            console.print(f"[bold red]✖ Error descargando {nombre_arch}:[/bold red] {exc}\n")
+            return False
+
+    console.print("[green]✔ Módulo de voz offline instalado correctamente. Actívalo con [bold]/voz[/bold].[/green]\n")
+    return True
+
+def limpiar_texto_para_voz(texto):
+    """Limpia etiquetas internas, bloques de código y formato Markdown para lectura natural en voz alta."""
+    limpio = re.sub(r"<PLAN>.*?</PLAN>", "", texto, flags=re.DOTALL | re.IGNORECASE)
+    limpio = re.sub(r"<EJECUTAR>.*?(?:</EJECUTAR>|$)", "", limpio, flags=re.DOTALL | re.IGNORECASE)
+    limpio = re.sub(r"<RECORDAR>.*?</RECORDAR>", "", limpio, flags=re.DOTALL | re.IGNORECASE)
+    limpio = re.sub(r"```.*?```", " Te dejo el bloque de código en pantalla. ", limpio, flags=re.DOTALL)
+    limpio = re.sub(r"`([^`]+)`", r"\1", limpio)
+    limpio = re.sub(r"[#*_~>|\[\]()]", " ", limpio)
+    limpio = re.sub(r"\s+", " ", limpio).strip()
+    return limpio
+
+def hablar_respuesta_tts(texto):
+    """Sintetiza y reproduce en voz alta la respuesta usando Piper TTS local."""
+    texto_hablado = limpiar_texto_para_voz(texto)
+    if not texto_hablado:
+        return
+    onnx_path = os.path.join(VOICE_DIR, f"{PIPER_VOZ_NOMBRE}.onnx")
+    if not os.path.isfile(onnx_path):
+        return
+    try:
+        import wave
+        import numpy as np
+        import sounddevice as sd
+        from piper.voice import PiperVoice
+
+        voz = PiperVoice.load(onnx_path)
+        tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        tmp_wav_path = tmp_wav.name
+        tmp_wav.close()
+
+        with wave.open(tmp_wav_path, "wb") as wav_file:
+            voz.synthesize(texto_hablado, wav_file)
+
+        with wave.open(tmp_wav_path, "rb") as wf:
+            fs = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+            audio_np = np.frombuffer(frames, dtype=np.int16)
+
+        sd.play(audio_np, samplerate=fs)
+        sd.wait()
+        os.remove(tmp_wav_path)
+    except Exception as exc:
+        console.print(f"[dim yellow]⚠ No se pudo reproducir el audio TTS: {exc}[/dim yellow]")
+
+def grabar_y_transcribir_stt(session):
+    """Graba audio desde el micrófono hasta que el usuario presiona Enter y transcribe con faster-whisper."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+        from scipy.io.wavfile import write as wav_write
+        from faster_whisper import WhisperModel
+    except ImportError:
+        console.print("[yellow]⚠ El módulo de voz no está instalado. Ejecuta [bold]/instalar_voz[/bold] primero.[/yellow]\n")
+        return None
+
+    fs = 16000
+    fragmentos = []
+    grabando = True
+
+    def _callback(indata, frames, time_info, status):
+        if grabando:
+            fragmentos.append(indata.copy())
+
+    console.print("[bold cyan]🎙️ Habla ahora por el micrófono...[/bold cyan] [dim](Presiona Enter para enviar o escribe texto normal)[/dim]")
+    try:
+        stream = sd.InputStream(samplerate=fs, channels=1, dtype="int16", callback=_callback)
+        stream.start()
+        texto_manual = session.prompt([('class:prompt', '🔴 Grabando [Enter para detener]: ')]).strip()
+        grabando = False
+        stream.stop()
+        stream.close()
+        if texto_manual:
+            return texto_manual
+    except Exception as exc:
+        console.print(f"[bold red]✖ Error de micrófono:[/bold red] {exc}\n")
+        return None
+
+    if not fragmentos:
+        return None
+
+    audio_total = np.concatenate(fragmentos, axis=0)
+    if len(audio_total) < fs * 0.4:
+        console.print("[dim]Audio demasiado corto.[/dim]\n")
+        return None
+
+    tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    tmp_wav_path = tmp_wav.name
+    tmp_wav.close()
+    wav_write(tmp_wav_path, fs, audio_total)
+
+    texto_transcrito = ""
+    with Live(render_onda_animada(0, "Transcribiendo voz con Whisper local..."), console=console, refresh_per_second=16) as live:
+        try:
+            modelo_stt = WhisperModel("tiny", device="cpu", compute_type="int8", download_root=VOICE_DIR)
+            segmentos, _ = modelo_stt.transcribe(tmp_wav_path, language="es", beam_size=1)
+            texto_transcrito = " ".join(seg.text.strip() for seg in segmentos).strip()
+        except Exception as exc:
+            live.update(Text(""))
+            console.print(f"[bold red]✖ Error al transcribir audio:[/bold red] {exc}\n")
+            return None
+        finally:
+            try:
+                os.remove(tmp_wav_path)
+            except Exception:
+                pass
+        live.update(Text(""))
+
+    if texto_transcrito:
+        console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{texto_transcrito}[/white]")
+    return texto_transcrito
 
 # ==========================================================
 # GESTIÓN DE SKILLS BAJO DEMANDA (~/.conejo_blanco/skills/)
@@ -1406,7 +1588,7 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
         f"[bold cyan]Modelo:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
         f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
-        f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
+        f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/voz[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
         f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
         f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
@@ -1633,7 +1815,7 @@ def extraer_comando_agente(respuesta):
 
     return None
 
-def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite=False):
+def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite=False, modo_voz=False):
     max_iteraciones = 8
     iteracion = 0
     temp_efectiva = min(temperatura_actual, 0.15) if modo_agente else temperatura_actual
@@ -1688,6 +1870,8 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
 
         if not modo_agente:
             console.print()
+            if modo_voz:
+                hablar_respuesta_tts(respuesta_limpia)
             return
 
         comando = extraer_comando_agente(respuesta_limpia)
@@ -1699,6 +1883,8 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
                 })
                 continue
             console.print()
+            if modo_voz:
+                hablar_respuesta_tts(respuesta_limpia)
             return
 
         cmd_norm = normalizar_comando(comando)
@@ -1814,6 +2000,7 @@ def main():
     parser.add_argument("-t", "--temperature", type=float, default=float(config["temperature"]), help="Temperatura.")
     parser.add_argument("-a", "--agent", action="store_true", help="Inicia con el modo agente activado.")
     parser.add_argument("--lite", action="store_true", help="Inicia en modo ultrarrápido sin memoria ni instrucciones pesadas.")
+    parser.add_argument("--voz", action="store_true", help="Inicia con el modo conversación por voz activado.")
     parser.add_argument("-y", "--yes", action="store_true", help="Autoriza automáticamente comandos seguros del agente.")
     parser.add_argument("-l", "--list-models", action="store_true", help="Lista modelos locales.")
     parser.add_argument("-f", "--file", action="append", help="Archivos de contexto.")
@@ -1838,6 +2025,7 @@ def main():
     base_prompt = config["system_prompt"]
     modo_agente = args.agent
     modo_lite = args.lite
+    modo_voz = args.voz
     auto_ejecutar = args.yes
     skill_fija = None
 
@@ -1881,7 +2069,7 @@ def main():
         mensaje_usuario = f"{bloque_contexto}\n\n{prompt_inicial}".strip()
         mensajes.append({"role": "user", "content": mensaje_usuario})
         console.print()
-        procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite)
+        procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite, modo_voz)
         limpiar_sesion_temporal()
         return
 
@@ -1898,7 +2086,12 @@ def main():
                     prefijo_agente = "🚀"
                 else:
                     prefijo_agente = "❯"
-                entrada = session.prompt([('class:prompt', f'[{modelo_actual}] {prefijo_agente} ')]).strip()
+                if modo_voz:
+                    entrada = grabar_y_transcribir_stt(session)
+                    if not entrada:
+                        continue
+                else:
+                    entrada = session.prompt([('class:prompt', f'[{modelo_actual}] {prefijo_agente} ')]).strip()
 
                 if not entrada:
                     continue
@@ -1952,6 +2145,22 @@ def main():
                     mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
                     estado = "[bold magenta]ACTIVADO (ultrarrápido, sin memoria ni instrucciones pesadas)[/bold magenta]" if modo_lite else "[cyan]DESACTIVADO (modo completo)[/cyan]"
                     console.print(f"Modo Lite: {estado}\n")
+                    continue
+                if entrada.lower() == '/instalar_voz':
+                    instalar_modulo_voz()
+                    continue
+                if entrada.lower() in ['/voz', 'desactivar voz', 'salir de voz']:
+                    if not modo_voz and not verificar_dependencias_voz():
+                        console.print("[yellow]⚠ El módulo de voz aún no está instalado.[/yellow]")
+                        resp_v = session.prompt([('class:prompt', '¿Deseas instalar Faster-Whisper + Piper TTS ahora mismo (~150 MB)? [S/n]: ')]).strip().lower()
+                        if resp_v in ["", "s", "si", "sí", "y", "yes"]:
+                            if not instalar_modulo_voz():
+                                continue
+                        else:
+                            continue
+                    modo_voz = not modo_voz
+                    estado = "[bold green]ACTIVADO (habla por micrófono y Conejo Blanco responderá en voz alta)[/bold green]" if modo_voz else "[yellow]DESACTIVADO[/yellow]"
+                    console.print(f"Modo Voz: {estado}\n")
                     continue
                 if entrada.lower() == '/skills':
                     mostrar_skills(skill_fija)
@@ -2076,7 +2285,7 @@ def main():
                 mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_turno)
                 mensajes.append({"role": "user", "content": entrada})
                 console.print()
-                procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite)
+                procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite, modo_voz)
 
             except KeyboardInterrupt:
                 console.print("\n[dim]Usa /salir para cerrar o /limpiar para reiniciar el chat.[/dim]")
