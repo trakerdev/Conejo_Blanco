@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.6.6"
+$CONEJO_VERSION = "2.7.3"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -134,7 +134,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.6"
+VERSION = "2.7.3"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -542,15 +542,61 @@ def instalar_modulo_voz():
     return True
 
 def limpiar_texto_para_voz(texto):
-    """Limpia etiquetas internas, bloques de código y formato Markdown para lectura natural en voz alta."""
+    """Limpia etiquetas internas, bloques de código, emojis y formato Markdown para lectura natural en voz alta."""
     limpio = re.sub(r"<PLAN>.*?</PLAN>", "", texto, flags=re.DOTALL | re.IGNORECASE)
     limpio = re.sub(r"<EJECUTAR>.*?(?:</EJECUTAR>|$)", "", limpio, flags=re.DOTALL | re.IGNORECASE)
     limpio = re.sub(r"<RECORDAR>.*?</RECORDAR>", "", limpio, flags=re.DOTALL | re.IGNORECASE)
     limpio = re.sub(r"```.*?```", " Te dejo el bloque de código en pantalla. ", limpio, flags=re.DOTALL)
     limpio = re.sub(r"`([^`]+)`", r"\1", limpio)
+    # Eliminar emojis, pictogramas y selectores de variación Unicode para que TTS nunca los lea
+    limpio = re.sub(
+        r"[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F\U0000200D\U00002300-\U000023FF\U00002B00-\U00002BFF]",
+        " ",
+        limpio
+    )
     limpio = re.sub(r"[#*_~>|\[\]()]", " ", limpio)
     limpio = re.sub(r"\s+", " ", limpio).strip()
     return limpio
+
+def reproducir_sonido_voz(tipo="ok"):
+    """
+    Reproduce un tono acústico claro y audible sintetizado localmente:
+    - 'ok': doble campanilla ascendente (660 Hz -> 880 Hz) al detectar 'Oye Conejo'.
+    - 'error': doble pulso grave descendente (330 Hz -> 220 Hz) cuando no se entiende o no hubo consulta.
+    Incluye colchón de apertura/cierre de audio y pausa interactiva para que el micrófono no capture el eco.
+    """
+    if es_termux():
+        return
+    try:
+        import numpy as np
+        import sounddevice as sd
+
+        fs = 22050
+        pad_ini = np.zeros(int(fs * 0.05), dtype=np.float32)
+        pad_fin = np.zeros(int(fs * 0.08), dtype=np.float32)
+
+        if tipo == "ok":
+            t1 = np.linspace(0, 0.10, int(fs * 0.10), endpoint=False)
+            t2 = np.linspace(0, 0.14, int(fs * 0.14), endpoint=False)
+            env1 = np.sin(np.pi * (t1 / 0.10))
+            env2 = np.sin(np.pi * (t2 / 0.14))
+            nota1 = 0.68 * env1 * np.sin(2 * np.pi * 659.25 * t1)
+            nota2 = 0.75 * env2 * np.sin(2 * np.pi * 880.00 * t2)
+            onda = np.concatenate([pad_ini, nota1, nota2, pad_fin]).astype(np.float32)
+        else:
+            t1 = np.linspace(0, 0.12, int(fs * 0.12), endpoint=False)
+            t2 = np.linspace(0, 0.16, int(fs * 0.16), endpoint=False)
+            env1 = np.sin(np.pi * (t1 / 0.12))
+            env2 = np.sin(np.pi * (t2 / 0.16))
+            nota1 = 0.68 * env1 * np.sin(2 * np.pi * 329.63 * t1)
+            nota2 = 0.72 * env2 * np.sin(2 * np.pi * 220.00 * t2)
+            onda = np.concatenate([pad_ini, nota1, nota2, pad_fin]).astype(np.float32)
+
+        sd.play(onda, samplerate=fs)
+        sd.wait()
+        time.sleep(0.32)
+    except Exception:
+        pass
 
 def hablar_respuesta_tts(texto):
     """Sintetiza y reproduce en voz alta la respuesta usando Piper TTS local."""
@@ -630,12 +676,28 @@ def _remuestrear_16k(audio_f32, fs_nativa):
         return resample_poly(audio_f32, 16000 // g, fs_nativa // g).astype(np.float32)
     return audio_f32.astype(np.float32)
 
+def _es_alucinacion_o_eco_wake(texto):
+    limpio = re.sub(r"[^a-záéíóúüñ0-9]", "", texto.lower())
+    alucinaciones = {
+        "",
+        "subtítulosrealizadosporlacomunidaddeamaraorg",
+        "graciasporverelvideo",
+        "suscríbete",
+        "amén",
+    }
+    if limpio in alucinaciones:
+        return True
+    # Solo descartar si el texto completo es literalmente solo "oye conejo" o "conejo blanco" repetido sin comando
+    solo_wake = re.sub(r"^(?:oye|olle)?conej[oa]s?(?:blanco)?$", "", limpio)
+    return solo_wake == ""
+
 def grabar_y_transcribir_stt(session):
     """
-    Modo conversación manos libres:
-    1. Espera en segundo plano escuchando hasta oír la palabra clave "conejo" (o "salir de voz").
-    2. Al detectar "conejo", activa la captura completa y detiene automáticamente al detectar ~1.5s de silencio.
-    3. Devuelve ("SALIR_VOZ", None) si el usuario pide salir o presiona Ctrl+C, o ("ERROR_MIC", None) si falla el hardware.
+    Modo conversación manos libres (v2.7.3):
+    1. Escucha en Fase 1 hasta oír "oye conejo" (o "conejo blanco").
+    2. Reproduce sonido de confirmación ("ok") y espera breve para evitar eco del tono.
+    3. En Fase 2 captura la instrucción completa con sensibilidad adaptada para que no se pierdan
+       palabras ni se corte antes de terminar, enviando al detectar ~1.6s de silencio.
     """
     if es_termux():
         return "SALIR_VOZ", None
@@ -643,103 +705,116 @@ def grabar_y_transcribir_stt(session):
         import numpy as np
         import sounddevice as sd
     except ImportError:
-        console.print("[yellow]⚠ El módulo de voz no está instalado. Ejecuta [bold]/instalar_voz[/bold] primero.[/yellow]\n")
+        console.print("[yellow]El módulo de voz no está instalado. Ejecuta [bold]/instalar_voz[/bold] primero.[/yellow]\n")
         return "SALIR_VOZ", None
 
     cfg = cargar_configuracion()
     dev_id, fs_nativa, nombre_mic = _resolver_dispositivo_entrada(sd, cfg)
 
-    # Cargar Whisper una sola vez en caché para respuesta instantánea
     with Live(render_onda_animada(0, "Preparando oído local (Whisper)..."), console=console, refresh_per_second=16) as live:
         try:
             modelo_stt = _obtener_modelo_whisper()
         except Exception as exc:
             live.update(Text(""))
-            console.print(f"[bold red]✖ Error cargando Whisper:[/bold red] {exc}\n")
+            console.print(f"[bold red]Error cargando Whisper:[/bold red] {exc}\n")
             return "SALIR_VOZ", None
         live.update(Text(""))
 
-    # Calibración rápida de ruido ambiental (0.4s) para adaptar el umbral de silencio al cuarto
     try:
         cal_audio = sd.rec(int(fs_nativa * 0.4), samplerate=fs_nativa, channels=1, dtype="float32", device=dev_id)
         sd.wait()
         cal_f32 = cal_audio[:, 0] - np.mean(cal_audio[:, 0])
         ruido_base = float(np.sqrt(np.mean(cal_f32 ** 2)))
     except Exception as exc:
-        console.print(f"[bold red]✖ Error de micrófono ({nombre_mic}):[/bold red] {exc}")
-        console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro controlador/dispositivo.[/yellow]\n")
+        console.print(f"[bold red]Error de micrófono ({nombre_mic}):[/bold red] {exc}")
+        console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro dispositivo.[/yellow]\n")
         return "ERROR_MIC", None
 
-    umbral_voz = max(0.0025, min(0.025, ruido_base * 2.0))
+    umbral_escucha = max(0.0012, min(0.018, ruido_base * 1.5))
+    umbral_instruccion = max(0.0015, min(0.022, ruido_base * 1.6))
 
-    # FASE 1: Escucha pasiva de palabra de activación "conejo" con búfer circular de pre-roll (0.75s)
+    # FASE 1: Detección de "Oye Conejo"
     frase_directa = ""
     wake_detectado = False
-    chunk_dur = 0.25  # bloques de 250 ms
+    chunk_dur = 0.25
     chunk_samples = int(fs_nativa * chunk_dur)
-    pre_roll = []     # conserva los últimos 3 bloques (0.75s) previos al habla para no cortar la sílaba "co-"
-    buffer_wake = []
-    hablando_wake = False
-    silencio_wake_chunks = 0
+    max_ventana_chunks = 14
+    ventana_wake = []
+    chunks_con_voz = 0
+    chunks_desde_eval = 0
+    silencio_seguido = 0
+
+    def _medidor_nivel(rms_val):
+        nivel = min(5, max(0, int((rms_val / max(umbral_instruccion, 0.001)) * 2.5)))
+        return "▮" * nivel + "▯" * (5 - nivel)
 
     try:
         with sd.InputStream(device=dev_id, samplerate=fs_nativa, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
-            with Live(render_onda_animada(0, f"En espera: di 'Conejo' para hablar (Ctrl+C para salir)... [{nombre_mic}]"), console=console, refresh_per_second=16) as live:
+            with Live(render_onda_animada(0, f"En espera: di 'Oye Conejo' para hablar (Ctrl+C salir)... [{nombre_mic}]"), console=console, refresh_per_second=16) as live:
                 tick = 0
                 while not wake_detectado:
                     data, _ = stream.read(chunk_samples)
                     bloque = data[:, 0].copy()
                     bloque_ac = bloque - np.mean(bloque)
                     rms = float(np.sqrt(np.mean(bloque_ac ** 2)))
+                    barra = _medidor_nivel(rms)
 
-                    if rms >= umbral_voz:
-                        if not hablando_wake:
-                            buffer_wake = list(pre_roll)
-                        hablando_wake = True
-                        silencio_wake_chunks = 0
-                        buffer_wake.append(bloque)
-                        live.update(render_onda_animada(tick, "Escuchando posible comando 'Conejo'..."))
-                    elif hablando_wake:
-                        buffer_wake.append(bloque)
-                        silencio_wake_chunks += 1
-                        # Esperar 0.5s de pausa tras hablar o máximo 4s para evaluar palabra clave
-                        if silencio_wake_chunks >= 2 or len(buffer_wake) >= 16:
-                            audio_wake = np.concatenate(buffer_wake, axis=0)
-                            buffer_wake.clear()
-                            pre_roll.clear()
-                            hablando_wake = False
-                            silencio_wake_chunks = 0
+                    ventana_wake.append(bloque)
+                    if len(ventana_wake) > max_ventana_chunks:
+                        ventana_wake.pop(0)
 
-                            if len(audio_wake) >= fs_nativa * 0.30:
-                                live.update(render_onda_animada(tick, "Verificando palabra clave..."))
-                                audio_16k = _remuestrear_16k(audio_wake, fs_nativa)
-                                segs, _ = modelo_stt.transcribe(
-                                    audio_16k,
-                                    language="es",
-                                    beam_size=3,
-                                    vad_filter=False,
-                                    condition_on_previous_text=False,
-                                    no_speech_threshold=0.65
-                                )
-                                txt_wake = " ".join(s.text.strip() for s in segs).strip()
-                                txt_low = txt_wake.lower()
-
-                                if any(k in txt_low for k in ["desactivar voz", "salir de voz", "apagar voz"]):
-                                    live.update(Text(""))
-                                    return "SALIR_VOZ", None
-
-                                m_wake = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_low, flags=re.IGNORECASE)
-                                if m_wake:
-                                    wake_detectado = True
-                                    m_orig = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_wake, flags=re.IGNORECASE)
-                                    resto = m_orig.group(1).strip() if m_orig else ""
-                                    if len(resto) >= 3:
-                                        frase_directa = resto
+                    if rms >= umbral_escucha:
+                        chunks_con_voz += 1
+                        silencio_seguido = 0
+                        chunks_desde_eval += 1
+                        live.update(render_onda_animada(tick, f"Escuchando [{barra}]... di 'Oye Conejo'"))
                     else:
-                        pre_roll.append(bloque)
-                        if len(pre_roll) > 3:
-                            pre_roll.pop(0)
-                        live.update(render_onda_animada(tick, "En espera: di 'Conejo' para hablar (Ctrl+C para teclado)..."))
+                        silencio_seguido += 1
+                        if chunks_con_voz > 0:
+                            chunks_desde_eval += 1
+                        live.update(render_onda_animada(tick, f"En espera [{barra}]: di 'Oye Conejo' para hablar (Ctrl+C teclado)..."))
+
+                    debe_evaluar = (
+                        chunks_con_voz >= 2
+                        and (silencio_seguido == 2 or chunks_desde_eval >= 5)
+                    )
+
+                    if debe_evaluar:
+                        chunks_desde_eval = 0
+                        audio_wake = np.concatenate(ventana_wake, axis=0)
+                        live.update(render_onda_animada(tick, "Verificando 'Oye Conejo'..."))
+                        audio_16k = _remuestrear_16k(audio_wake, fs_nativa)
+                        segs, _ = modelo_stt.transcribe(
+                            audio_16k,
+                            language="es",
+                            initial_prompt="Oye Conejo.",
+                            beam_size=3,
+                            vad_filter=False,
+                            condition_on_previous_text=False,
+                            no_speech_threshold=0.75
+                        )
+                        txt_wake = " ".join(s.text.strip() for s in segs).strip()
+                        txt_low = txt_wake.lower()
+
+                        if any(k in txt_low for k in ["desactivar voz", "salir de voz", "apagar voz"]):
+                            live.update(Text(""))
+                            return "SALIR_VOZ", None
+
+                        patron_cmd = r"\b(?:(?:oye|olle|o\s*ye)[,.:;!?\s]+conej[oa]s?|conej[oa]\s+blanco)\b[,.:;!?\s]*(.*)"
+                        m_wake = re.search(patron_cmd, txt_low, flags=re.IGNORECASE)
+                        if m_wake:
+                            wake_detectado = True
+                            m_orig = re.search(patron_cmd, txt_wake, flags=re.IGNORECASE)
+                            resto = m_orig.group(1).strip() if m_orig else ""
+                            if len(resto) >= 4 and not _es_alucinacion_o_eco_wake(resto):
+                                frase_directa = resto
+                        elif silencio_seguido >= 2:
+                            ventana_wake.clear()
+                            chunks_con_voz = 0
+
+                    if silencio_seguido >= 4:
+                        chunks_con_voz = 0
+                        chunks_desde_eval = 0
 
                     tick += 1
                 live.update(Text(""))
@@ -747,48 +822,67 @@ def grabar_y_transcribir_stt(session):
         console.print("\n[dim]Saliendo del modo voz...[/dim]\n")
         return "SALIR_VOZ", None
     except Exception as exc:
-        console.print(f"[bold red]✖ Error de micrófono ({nombre_mic}):[/bold red] {exc}")
+        console.print(f"[bold red]Error de micrófono ({nombre_mic}):[/bold red] {exc}")
         console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro dispositivo.[/yellow]\n")
         return "ERROR_MIC", None
 
-    # Si el usuario dijo "Conejo, qué hora es" de corrido, devolver la frase directa sin volver a grabar
+    # Confirmación acústica de activación
+    reproducir_sonido_voz("ok")
+
     if frase_directa:
-        console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{frase_directa}[/white]")
+        console.print(f"[bold green]Tú:[/bold green] [white]{frase_directa}[/white]")
         return "OK", frase_directa
 
-    # FASE 2: Escucha activa hasta detectar ~1.5s de silencio tras hablar
+    # FASE 2: Captura abierta de la instrucción con margen generoso y pausa de 1.6s al terminar
     buffer_activo = []
+    pre_roll_f2 = []
     habla_iniciada = False
     silencio_chunks = 0
-    max_chunks_espera_inicio = int(8.0 / chunk_dur)   # hasta 8s para empezar a hablar
-    max_chunks_grabacion = int(30.0 / chunk_dur)      # hasta 30s de frase continua
-    chunks_silencio_fin = int(1.5 / chunk_dur)        # 1.5s de silencio = fin de turno (auto-Enter)
+    espera_sin_habla = 0
+    max_chunks_espera_inicio = int(10.0 / chunk_dur)   # hasta 10s para empezar a hablar
+    max_chunks_grabacion = int(35.0 / chunk_dur)       # hasta 35s de instrucción
+    chunks_silencio_fin = int(1.6 / chunk_dur)         # 1.6s de silencio tras hablar = enviar
 
     try:
         with sd.InputStream(device=dev_id, samplerate=fs_nativa, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
-            with Live(render_onda_animada(0, "🐇 Te escucho... habla ahora (se enviará al guardar silencio)"), console=console, refresh_per_second=16) as live:
+            # Descartar 2 bloques iniciales (~0.5s) para evitar eco del tono
+            for _ in range(2):
+                stream.read(chunk_samples)
+
+            with Live(render_onda_animada(0, "Te escucho... di tu instrucción y haz pausa para enviar"), console=console, refresh_per_second=16) as live:
                 tick = 0
                 while len(buffer_activo) < max_chunks_grabacion:
                     data, _ = stream.read(chunk_samples)
                     bloque = data[:, 0].copy()
                     bloque_ac = bloque - np.mean(bloque)
                     rms = float(np.sqrt(np.mean(bloque_ac ** 2)))
+                    barra = _medidor_nivel(rms)
 
-                    buffer_activo.append(bloque)
-                    if rms >= umbral_voz:
-                        habla_iniciada = True
+                    if rms >= umbral_instruccion:
                         silencio_chunks = 0
-                        live.update(render_onda_animada(tick, "🔴 Grabando tu voz... (haz pausa para enviar)"))
-                    else:
-                        silencio_chunks += 1
                         if not habla_iniciada:
-                            live.update(render_onda_animada(tick, "🐇 Te escucho... esperando tu voz..."))
-                            if silencio_chunks >= max_chunks_espera_inicio:
+                            habla_iniciada = True
+                            buffer_activo.extend(pre_roll_f2)
+                            pre_roll_f2.clear()
+                        buffer_activo.append(bloque)
+                        live.update(render_onda_animada(tick, f"Grabando instrucción [{barra}]... (pausa para enviar)"))
+                    else:
+                        if not habla_iniciada:
+                            espera_sin_habla += 1
+                            pre_roll_f2.append(bloque)
+                            if len(pre_roll_f2) > 4:
+                                pre_roll_f2.pop(0)
+                            live.update(render_onda_animada(tick, f"Te escucho [{barra}]... habla ahora"))
+                            if espera_sin_habla >= max_chunks_espera_inicio:
                                 live.update(Text(""))
-                                console.print("[dim]No escuché consulta tras 'Conejo'. Volviendo a modo espera...[/dim]")
+                                reproducir_sonido_voz("error")
+                                console.print("[dim]No escuché instrucción tras 'Oye Conejo'. Volviendo a espera...[/dim]")
                                 return "VACIO", None
                         else:
-                            live.update(render_onda_animada(tick, "🔴 Pausa detectada, enviando..."))
+                            # Incluir bloques de pausa breve dentro de la frase para no cortar sílabas o palabras suaves
+                            buffer_activo.append(bloque)
+                            silencio_chunks += 1
+                            live.update(render_onda_animada(tick, f"Pausa ({silencio_chunks * chunk_dur:.1f}s/1.6s)..."))
                             if silencio_chunks >= chunks_silencio_fin:
                                 break
                     tick += 1
@@ -797,43 +891,45 @@ def grabar_y_transcribir_stt(session):
         console.print("\n[dim]Saliendo del modo voz...[/dim]\n")
         return "SALIR_VOZ", None
     except Exception as exc:
-        console.print(f"[bold red]✖ Error de micrófono:[/bold red] {exc}\n")
+        console.print(f"[bold red]Error de micrófono:[/bold red] {exc}\n")
         return "ERROR_MIC", None
 
-    if not habla_iniciada or not buffer_activo:
+    if not habla_iniciada or len(buffer_activo) < 3:
+        reproducir_sonido_voz("error")
+        console.print("[dim]No se detectó voz en la instrucción. Volviendo a espera ('Oye Conejo')...[/dim]")
         return "VACIO", None
 
     audio_total = np.concatenate(buffer_activo, axis=0)
     audio_16k = _remuestrear_16k(audio_total, fs_nativa)
 
     texto_transcrito = ""
-    with Live(render_onda_animada(0, "Transcribiendo voz con Whisper local..."), console=console, refresh_per_second=16) as live:
+    with Live(render_onda_animada(0, "Transcribiendo instrucción con Whisper local..."), console=console, refresh_per_second=16) as live:
         try:
             segmentos, _ = modelo_stt.transcribe(
                 audio_16k,
                 language="es",
                 beam_size=5,
-                vad_filter=True,
-                vad_parameters={"min_silence_duration_ms": 400},
+                vad_filter=False,
                 condition_on_previous_text=False,
-                no_speech_threshold=0.6
+                no_speech_threshold=0.75
             )
             texto_transcrito = " ".join(seg.text.strip() for seg in segmentos).strip()
         except Exception as exc:
             live.update(Text(""))
-            console.print(f"[bold red]✖ Error al transcribir audio:[/bold red] {exc}\n")
+            console.print(f"[bold red]Error al transcribir audio:[/bold red] {exc}\n")
             return "VACIO", None
         live.update(Text(""))
 
-    if not texto_transcrito:
-        console.print("[dim]No se entendió habla clara. Volviendo a espera ('Conejo')...[/dim]")
+    if _es_alucinacion_o_eco_wake(texto_transcrito):
+        reproducir_sonido_voz("error")
+        console.print("[dim]No se entendió instrucción nueva. Volviendo a espera ('Oye Conejo')...[/dim]")
         return "VACIO", None
 
     if any(k in texto_transcrito.lower() for k in ["desactivar voz", "salir de voz", "apagar voz"]):
-        console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{texto_transcrito}[/white]")
+        console.print(f"[bold green]Tú:[/bold green] [white]{texto_transcrito}[/white]")
         return "SALIR_VOZ", None
 
-    console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{texto_transcrito}[/white]")
+    console.print(f"[bold green]Tú:[/bold green] [white]{texto_transcrito}[/white]")
     return "OK", texto_transcrito
 
 # ==========================================================
@@ -1720,7 +1816,8 @@ def cargar_configuracion():
     except Exception:
         return DEFAULT_CONFIG.copy()
 
-def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nombre=None):
+def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nombre=None, modo_voz=False):
+    bloque_voz = "\n\nREGLA DE VOZ ACTIVA: Tus respuestas se leerán en voz alta. NO uses ningún emoji, emoticono ni símbolos decorativos." if modo_voz else ""
     bloque_skill = ""
     if skill_nombre:
         contenido_sk = cargar_contenido_skill(skill_nombre)
@@ -1729,8 +1826,8 @@ def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nom
 
     if modo_lite:
         if not modo_agente:
-            return f"Responde directo y conciso en español.{bloque_skill}"
-        return f"{INSTRUCCIONES_AGENTE_LITE.format(os_name=detectar_so(), cwd=os.getcwd())}{bloque_skill}"
+            return f"Responde directo y conciso en español.{bloque_voz}{bloque_skill}"
+        return f"{INSTRUCCIONES_AGENTE_LITE.format(os_name=detectar_so(), cwd=os.getcwd())}{bloque_voz}{bloque_skill}"
 
     hechos = cargar_memoria_largo_plazo()
     bloque_memoria = ""
@@ -1751,10 +1848,10 @@ def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nom
         bloque_tareas = "\n\nContexto de sesión:\n" + "\n".join(partes)
 
     if not modo_agente:
-        return f"{base_prompt}{bloque_memoria}{bloque_skill}"
+        return f"{base_prompt}{bloque_memoria}{bloque_voz}{bloque_skill}"
 
     extra = INSTRUCCIONES_AGENTE.format(os_name=detectar_so(), cwd=os.getcwd())
-    return f"{base_prompt}{bloque_memoria}{bloque_tareas}{bloque_skill}\n\n{extra}"
+    return f"{base_prompt}{bloque_memoria}{bloque_tareas}{bloque_voz}{bloque_skill}\n\n{extra}"
 
 class ConejoCompleter(Completer):
     def __init__(self):
@@ -2508,7 +2605,7 @@ def main():
                         else:
                             continue
                     modo_voz = not modo_voz
-                    estado = "[bold green]ACTIVADO (di 'Conejo' para hablar; al guardar silencio se envía solo)[/bold green]" if modo_voz else "[yellow]DESACTIVADO[/yellow]"
+                    estado = "[bold green]ACTIVADO (di 'Oye Conejo' para hablar; al guardar silencio se envía solo)[/bold green]" if modo_voz else "[yellow]DESACTIVADO[/yellow]"
                     console.print(f"Modo Voz: {estado}\n")
                     continue
                 if entrada.lower() == '/skills':
@@ -2631,7 +2728,7 @@ def main():
                 skill_turno = skill_fija or detectar_skill_automatica(entrada)
                 if skill_turno and not skill_fija:
                     console.print(f"[dim green]🧩 Skill detectada automáticamente: {skill_turno}[/dim green]")
-                mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_turno)
+                mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_turno, modo_voz=modo_voz)
                 mensajes.append({"role": "user", "content": entrada})
                 console.print()
                 procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite, modo_voz)
