@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.6.2"
+$CONEJO_VERSION = "2.6.3"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -134,7 +134,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.2"
+VERSION = "2.6.3"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -278,16 +278,16 @@ COMANDOS_INTERNOS = {
     "/salir": "Limpia la sesión actual y cierra Conejo Blanco"
 }
 
-if not es_termux():
-    COMANDOS_INTERNOS["/voz"] = "Activa/desactiva el modo conversación por voz (escucha por micrófono y responde hablando)"
-    COMANDOS_INTERNOS["/microfono"] = "Lista los micrófonos disponibles enumerados para seleccionar y guardar el de entrada"
-    COMANDOS_INTERNOS["/instalar_voz"] = "Instala los modelos ligeros offline de voz (Faster-Whisper Base + Piper TTS en español)"
-
 # Registro global de procesos asíncronos enviados a segundo plano
 PROCESOS_BG = {}
 
 def es_termux():
     return "com.termux" in os.environ.get("PREFIX", "")
+
+if not es_termux():
+    COMANDOS_INTERNOS["/voz"] = "Activa/desactiva el modo conversación por voz (escucha por micrófono y responde hablando)"
+    COMANDOS_INTERNOS["/microfono"] = "Lista los micrófonos disponibles enumerados para seleccionar y guardar el de entrada"
+    COMANDOS_INTERNOS["/instalar_voz"] = "Instala los modelos ligeros offline de voz (Faster-Whisper Base + Piper TTS en español)"
 
 def detectar_so():
     if sys.platform == "win32":
