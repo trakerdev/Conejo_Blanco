@@ -1,11 +1,11 @@
-# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.1)
+# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.2)
 
 ```text
 Conejo_blanco;
 by Traker
 ```
 
-![Versión](https://img.shields.io/badge/Versión-v2.6.1-brightgreen.svg)
+![Versión](https://img.shields.io/badge/Versión-v2.6.2-brightgreen.svg)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-blueviolet.svg)
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg?logo=python&logoColor=white)
 ![Motor](https://img.shields.io/badge/Motor-Ollama%20Local-black.svg)
@@ -31,9 +31,9 @@ by Traker
 
 ---
 
-## ✨ Novedades Principales (v2.6.1)
+## ✨ Novedades Principales (v2.6.2)
 
-* **🎙️ Interacción Bidireccional por Voz 100% Offline (`/voz` e `/instalar_voz`):** Escucha tu voz desde el micrófono con **Faster-Whisper (`tiny` int8)** y responde en voz alta en español natural mediante **Piper TTS (`es_MX-claude-high`)**, filtrando etiquetas técnicas y bloques de código para una lectura fluida.
+* **🎙️ Interacción Bidireccional por Voz 100% Offline (`/voz`, `/microfono` e `/instalar_voz` — Escritorio Linux/macOS/Windows):** Graba a la frecuencia nativa del micrófono con normalización de ganancia y filtro de silencio VAD, transcribe en español mediante **Faster-Whisper (`base` int8)** y responde en voz alta con **Piper TTS (`es_MX-claude-high`)** (deshabilitado automáticamente en Android/Termux).
 * **🔢 Selección Numerada en `/modelos` y `/desinstalar`:** Despliega la lista numerada de modelos instalados para cambiar o eliminar cualquier modelo escribiendo únicamente su número.
 * **🗂️ Memoria de Tareas de Sesión (`/tareas`):** Registra automáticamente en `~/.conejo_blanco/memoria_tareas.json` los **archivos creados/modificados**, las **dependencias instaladas** (`pip`, `apt`, `npm`, `brew`, `pkg`, `winget`) y los **pasos realizados**, inyectándolos en el contexto del agente para que nunca pierda el hilo de lo que ya construyó.
 * **🔄 Ejecución Asíncrona No Bloqueante (`/procesos`):** Si un comando tarda más de 10 segundos (compilaciones, descargas pesadas, servidores), puedes enviarlo a segundo plano con `Ctrl+C` para seguir conversando mientras la onda Braille sigue trabajando en paralelo.
@@ -108,7 +108,8 @@ chmod +x instalar_conejo_blanco_android_termux.sh
 | `/agente` | Enciende o apaga el **Modo Agente** (muestra un **Plan de Acción** numerado antes de ejecutar comandos). |
 | `/lite` | Activa/desactiva el **Modo Ultrarrápido** (omite memoria y reglas pesadas; compatible con `/agente` para respuestas al instante). |
 | `/voz` | Activa/desactiva la **Conversación por Voz** (graba desde el micrófono con Faster-Whisper y responde hablando con Piper TTS). |
-| `/instalar_voz` | Descarga e instala los motores ligeros offline de voz (`faster-whisper` + `piper-tts` en español). |
+| `/microfono` | Lista enumerada de micrófonos disponibles para elegir y guardar el dispositivo de entrada (solo escritorio). |
+| `/instalar_voz` | Descarga e instala los motores ligeros offline de voz (`faster-whisper` + `piper-tts` en español; solo escritorio). |
 | `/skills` | Lista las *skills* especializadas en `~/.conejo_blanco/skills/` (`ffmpeg`, `linux_admin`, `docker`, `git` y personalizadas). |
 | `/skill <nombre>` | Activa o desactiva manualmente una *skill* en la sesión actual (`/skill off` para volver a auto-detección). |
 | `/crear_skill <nombre>` | Crea una nueva plantilla `.md` en `~/.conejo_blanco/skills/`. |
