@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.6.5"
+$CONEJO_VERSION = "2.6.6"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -134,7 +134,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.5"
+VERSION = "2.6.6"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -670,13 +670,14 @@ def grabar_y_transcribir_stt(session):
         console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro controlador/dispositivo.[/yellow]\n")
         return "ERROR_MIC", None
 
-    umbral_voz = max(0.004, min(0.035, ruido_base * 2.6))
+    umbral_voz = max(0.0025, min(0.025, ruido_base * 2.0))
 
-    # FASE 1: Escucha pasiva de palabra de activación "conejo"
+    # FASE 1: Escucha pasiva de palabra de activación "conejo" con búfer circular de pre-roll (0.75s)
     frase_directa = ""
     wake_detectado = False
     chunk_dur = 0.25  # bloques de 250 ms
     chunk_samples = int(fs_nativa * chunk_dur)
+    pre_roll = []     # conserva los últimos 3 bloques (0.75s) previos al habla para no cortar la sílaba "co-"
     buffer_wake = []
     hablando_wake = False
     silencio_wake_chunks = 0
@@ -692,6 +693,8 @@ def grabar_y_transcribir_stt(session):
                     rms = float(np.sqrt(np.mean(bloque_ac ** 2)))
 
                     if rms >= umbral_voz:
+                        if not hablando_wake:
+                            buffer_wake = list(pre_roll)
                         hablando_wake = True
                         silencio_wake_chunks = 0
                         buffer_wake.append(bloque)
@@ -699,23 +702,24 @@ def grabar_y_transcribir_stt(session):
                     elif hablando_wake:
                         buffer_wake.append(bloque)
                         silencio_wake_chunks += 1
-                        # Esperar 0.75s de pausa para evaluar la palabra clave
-                        if silencio_wake_chunks >= 3 or len(buffer_wake) >= 16:
+                        # Esperar 0.5s de pausa tras hablar o máximo 4s para evaluar palabra clave
+                        if silencio_wake_chunks >= 2 or len(buffer_wake) >= 16:
                             audio_wake = np.concatenate(buffer_wake, axis=0)
                             buffer_wake.clear()
+                            pre_roll.clear()
                             hablando_wake = False
                             silencio_wake_chunks = 0
 
-                            if len(audio_wake) >= fs_nativa * 0.35:
+                            if len(audio_wake) >= fs_nativa * 0.30:
                                 live.update(render_onda_animada(tick, "Verificando palabra clave..."))
                                 audio_16k = _remuestrear_16k(audio_wake, fs_nativa)
                                 segs, _ = modelo_stt.transcribe(
                                     audio_16k,
                                     language="es",
-                                    beam_size=2,
-                                    vad_filter=True,
+                                    beam_size=3,
+                                    vad_filter=False,
                                     condition_on_previous_text=False,
-                                    no_speech_threshold=0.6
+                                    no_speech_threshold=0.65
                                 )
                                 txt_wake = " ".join(s.text.strip() for s in segs).strip()
                                 txt_low = txt_wake.lower()
@@ -727,12 +731,14 @@ def grabar_y_transcribir_stt(session):
                                 m_wake = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_low, flags=re.IGNORECASE)
                                 if m_wake:
                                     wake_detectado = True
-                                    # Extraer el resto de la oración con mayúsculas originales si el usuario habló de corrido
                                     m_orig = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_wake, flags=re.IGNORECASE)
                                     resto = m_orig.group(1).strip() if m_orig else ""
                                     if len(resto) >= 3:
                                         frase_directa = resto
                     else:
+                        pre_roll.append(bloque)
+                        if len(pre_roll) > 3:
+                            pre_roll.pop(0)
                         live.update(render_onda_animada(tick, "En espera: di 'Conejo' para hablar (Ctrl+C para teclado)..."))
 
                     tick += 1
@@ -1440,7 +1446,7 @@ def verificar_y_actualizar(forzar=False):
             with open(ruta_script, "w", encoding="utf-8-sig", newline="\r\n") as f:
                 f.write(contenido_remoto)
 
-            comando_una_linea = f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass; & "{ruta_script}"'
+            comando_una_linea = f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass && {ruta_script}'
             console.print(Panel(
                 f"[bold green]✔ Actualización descargada correctamente en:[/bold green]\n"
                 f"[cyan]{ruta_script}[/cyan]\n\n"

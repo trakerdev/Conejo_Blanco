@@ -1,11 +1,11 @@
-# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.5)
+# 🐇 Conejo Blanco CLI & Terminal Agent (v2.6.6)
 
 ```text
 Conejo_blanco;
 by Traker
 ```
 
-![Versión](https://img.shields.io/badge/Versión-v2.6.5-brightgreen.svg)
+![Versión](https://img.shields.io/badge/Versión-v2.6.6-brightgreen.svg)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-blueviolet.svg)
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg?logo=python&logoColor=white)
 ![Motor](https://img.shields.io/badge/Motor-Ollama%20Local-black.svg)
@@ -31,7 +31,7 @@ by Traker
 
 ---
 
-## ✨ Novedades Principales (v2.6.5)
+## ✨ Novedades Principales (v2.6.6)
 
 * **🎙️ Conversación Manos Libres 100% Offline (`/voz`, `/microfono` e `/instalar_voz` — Escritorio Linux/macOS/Windows):** Escucha pasivamente la palabra clave **"Conejo"** para iniciar la captura activa, detiene y envía automáticamente tras **1.5 segundos de silencio** (sin tocar el teclado), transcribe con **Faster-Whisper (`base` int8)** y responde en voz alta con **Piper TTS (`es_MX-claude-high`)**.
 * **🔢 Selección Numerada en `/modelos` y `/desinstalar`:** Despliega la lista numerada de modelos instalados para cambiar o eliminar cualquier modelo escribiendo únicamente su número.
