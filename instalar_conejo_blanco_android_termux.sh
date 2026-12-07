@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.6.4"
+CONEJO_VERSION="2.6.5"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -141,7 +141,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.6.4"
+VERSION = "2.6.5"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -351,6 +351,51 @@ def guardar_input_device_config(device_id):
     except Exception:
         pass
 
+def _obtener_api_host_dispositivo(sd, dev_info):
+    try:
+        hostapis = sd.query_hostapis()
+        idx_api = dev_info.get("hostapi", 0)
+        return hostapis[idx_api].get("name", "")
+    except Exception:
+        return ""
+
+def _resolver_dispositivo_entrada(sd, cfg):
+    """Devuelve (device_id, fs_nativa, nombre_mic). En Windows prioriza WASAPI/DirectSound sobre MME si no hay uno guardado."""
+    dev_id = cfg.get("input_device")
+    if dev_id is not None:
+        try:
+            info = sd.query_devices(dev_id, kind="input")
+            return dev_id, int(info.get("default_samplerate", 44100)), info.get("name", f"Dispositivo {dev_id}")
+        except Exception:
+            dev_id = None
+
+    try:
+        default_in = sd.default.device[0] if isinstance(sd.default.device, (list, tuple)) else sd.default.device
+        info_def = sd.query_devices(default_in, kind="input")
+        nombre_def = info_def.get("name", "Predeterminado")
+        api_def = _obtener_api_host_dispositivo(sd, info_def)
+
+        # En Windows, MME suele lanzar PaErrorCode -9999; buscar el mismo mic en WASAPI o DirectSound
+        if sys.platform == "win32" and "MME" in api_def.upper():
+            base_name = nombre_def.split("(")[0].strip().lower()
+            mejor_id = None
+            mejor_info = None
+            for idx, d in enumerate(sd.query_devices()):
+                if d.get("max_input_channels", 0) > 0:
+                    api_d = _obtener_api_host_dispositivo(sd, d).upper()
+                    if base_name and base_name in d.get("name", "").lower():
+                        if "WASAPI" in api_d:
+                            mejor_id, mejor_info = idx, d
+                            break
+                        elif "DIRECTSOUND" in api_d and mejor_id is None:
+                            mejor_id, mejor_info = idx, d
+            if mejor_id is not None:
+                return mejor_id, int(mejor_info.get("default_samplerate", 44100)), f"{mejor_info.get('name')} [WASAPI/DS]"
+
+        return default_in, int(info_def.get("default_samplerate", 44100)), nombre_def
+    except Exception:
+        return None, 44100, "Predeterminado"
+
 def seleccionar_microfono(session):
     if es_termux():
         return None
@@ -382,13 +427,15 @@ def seleccionar_microfono(session):
     tabla.add_column("#", justify="right", style="bold yellow", width=4)
     tabla.add_column("Estado", justify="center", style="green", width=12)
     tabla.add_column("Dispositivo de Entrada", style="bold white")
-    tabla.add_column("Frecuencia", justify="right", style="cyan", width=12)
+    tabla.add_column("Controlador", style="magenta", width=18)
+    tabla.add_column("Frecuencia", justify="right", style="cyan", width=11)
 
     for num, (dev_idx, dev) in enumerate(entradas, 1):
         es_sel = (guardado_id == dev_idx) or (guardado_id is None and dev_idx == default_in)
         estado = "● Activo" if es_sel else ""
+        api_name = _obtener_api_host_dispositivo(sd, dev) or "Nativo"
         sr = f"{int(dev.get('default_samplerate', 44100))} Hz"
-        tabla.add_row(str(num), estado, dev.get("name", f"Dispositivo {dev_idx}"), sr)
+        tabla.add_row(str(num), estado, dev.get("name", f"Dispositivo {dev_idx}"), api_name[:18], sr)
 
     console.print()
     console.print(tabla)
@@ -568,89 +615,201 @@ def hablar_respuesta_tts(texto):
     except Exception as exc:
         console.print(f"[dim yellow]⚠ No se pudo reproducir el audio TTS: {exc}[/dim yellow]")
 
+_MODELO_WHISPER_CACHE = None
+
+def _obtener_modelo_whisper():
+    global _MODELO_WHISPER_CACHE
+    if _MODELO_WHISPER_CACHE is None:
+        from faster_whisper import WhisperModel
+        _MODELO_WHISPER_CACHE = WhisperModel("base", device="cpu", compute_type="int8", download_root=VOICE_DIR)
+    return _MODELO_WHISPER_CACHE
+
+def _remuestrear_16k(audio_f32, fs_nativa):
+    import numpy as np
+    from scipy.signal import resample_poly
+    from math import gcd
+    audio_f32 = audio_f32 - np.mean(audio_f32)
+    pico = float(np.max(np.abs(audio_f32)))
+    if pico > 0:
+        audio_f32 = (audio_f32 / pico) * 0.85
+    if fs_nativa != 16000:
+        g = gcd(fs_nativa, 16000)
+        return resample_poly(audio_f32, 16000 // g, fs_nativa // g).astype(np.float32)
+    return audio_f32.astype(np.float32)
+
 def grabar_y_transcribir_stt(session):
     """
-    Graba audio a la frecuencia nativa del micrófono (44100/48000 Hz),
-    normaliza ganancia, filtra silencio y remuestrea limpiamente a 16000 Hz
-    para transcribir con faster-whisper (modelo 'base' + VAD).
+    Modo conversación manos libres:
+    1. Espera en segundo plano escuchando hasta oír la palabra clave "conejo" (o "salir de voz").
+    2. Al detectar "conejo", activa la captura completa y detiene automáticamente al detectar ~1.5s de silencio.
+    3. Devuelve ("SALIR_VOZ", None) si el usuario pide salir o presiona Ctrl+C, o ("ERROR_MIC", None) si falla el hardware.
     """
     if es_termux():
-        return None
+        return "SALIR_VOZ", None
     try:
         import numpy as np
         import sounddevice as sd
-        from scipy.signal import resample_poly
-        from faster_whisper import WhisperModel
     except ImportError:
         console.print("[yellow]⚠ El módulo de voz no está instalado. Ejecuta [bold]/instalar_voz[/bold] primero.[/yellow]\n")
-        return None
+        return "SALIR_VOZ", None
 
     cfg = cargar_configuracion()
-    dev_id = cfg.get("input_device")
+    dev_id, fs_nativa, nombre_mic = _resolver_dispositivo_entrada(sd, cfg)
+
+    # Cargar Whisper una sola vez en caché para respuesta instantánea
+    with Live(render_onda_animada(0, "Preparando oído local (Whisper)..."), console=console, refresh_per_second=16) as live:
+        try:
+            modelo_stt = _obtener_modelo_whisper()
+        except Exception as exc:
+            live.update(Text(""))
+            console.print(f"[bold red]✖ Error cargando Whisper:[/bold red] {exc}\n")
+            return "SALIR_VOZ", None
+        live.update(Text(""))
+
+    # Calibración rápida de ruido ambiental (0.4s) para adaptar el umbral de silencio al cuarto
     try:
-        info_dev = sd.query_devices(dev_id, kind="input") if dev_id is not None else sd.query_devices(kind="input")
-        fs_nativa = int(info_dev.get("default_samplerate", 44100))
-        nombre_mic = info_dev.get("name", "Predeterminado")
-    except Exception:
-        dev_id = None
-        fs_nativa = 44100
-        nombre_mic = "Predeterminado"
-
-    fragmentos = []
-    grabando = True
-
-    def _callback(indata, frames, time_info, status):
-        if grabando:
-            fragmentos.append(indata[:, 0].copy())
-
-    console.print(f"[bold cyan]🎙️ Habla ahora[/bold cyan] [dim](Mic: {nombre_mic} | Enter para enviar o escribe texto)[/dim]")
-    try:
-        stream = sd.InputStream(device=dev_id, samplerate=fs_nativa, channels=1, dtype="float32", callback=_callback)
-        stream.start()
-        texto_manual = session.prompt([('class:prompt', '🔴 Grabando [Enter para detener]: ')]).strip()
-        grabando = False
-        stream.stop()
-        stream.close()
-        if texto_manual:
-            return texto_manual
+        cal_audio = sd.rec(int(fs_nativa * 0.4), samplerate=fs_nativa, channels=1, dtype="float32", device=dev_id)
+        sd.wait()
+        cal_f32 = cal_audio[:, 0] - np.mean(cal_audio[:, 0])
+        ruido_base = float(np.sqrt(np.mean(cal_f32 ** 2)))
     except Exception as exc:
         console.print(f"[bold red]✖ Error de micrófono ({nombre_mic}):[/bold red] {exc}")
-        console.print("[dim]Usa [bold]/microfono[/bold] para seleccionar otro dispositivo de entrada.[/dim]\n")
-        return None
+        console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro controlador/dispositivo.[/yellow]\n")
+        return "ERROR_MIC", None
 
-    if not fragmentos:
-        return None
+    umbral_voz = max(0.004, min(0.035, ruido_base * 2.6))
 
-    audio_f32 = np.concatenate(fragmentos, axis=0)
-    if len(audio_f32) < fs_nativa * 0.45:
-        console.print("[dim]Audio demasiado corto.[/dim]\n")
-        return None
+    # FASE 1: Escucha pasiva de palabra de activación "conejo"
+    frase_directa = ""
+    wake_detectado = False
+    chunk_dur = 0.25  # bloques de 250 ms
+    chunk_samples = int(fs_nativa * chunk_dur)
+    buffer_wake = []
+    hablando_wake = False
+    silencio_wake_chunks = 0
 
-    # Eliminar offset DC y verificar nivel RMS para evitar alucinaciones de Whisper en silencio
-    audio_f32 = audio_f32 - np.mean(audio_f32)
-    rms = float(np.sqrt(np.mean(audio_f32 ** 2)))
-    pico = float(np.max(np.abs(audio_f32)))
-    if rms < 0.0015 or pico < 0.008:
-        console.print("[yellow]⚠ No se detectó voz (nivel de micrófono muy bajo o en silencio). Usa [bold]/microfono[/bold] si deseas cambiar de entrada.[/yellow]\n")
-        return None
+    try:
+        with sd.InputStream(device=dev_id, samplerate=fs_nativa, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
+            with Live(render_onda_animada(0, f"En espera: di 'Conejo' para hablar (Ctrl+C para salir)... [{nombre_mic}]"), console=console, refresh_per_second=16) as live:
+                tick = 0
+                while not wake_detectado:
+                    data, _ = stream.read(chunk_samples)
+                    bloque = data[:, 0].copy()
+                    bloque_ac = bloque - np.mean(bloque)
+                    rms = float(np.sqrt(np.mean(bloque_ac ** 2)))
 
-    # Normalizar ganancia al 85% del rango [-1, 1] para una señal clara y sin saturación
-    if pico > 0:
-        audio_f32 = (audio_f32 / pico) * 0.85
+                    if rms >= umbral_voz:
+                        hablando_wake = True
+                        silencio_wake_chunks = 0
+                        buffer_wake.append(bloque)
+                        live.update(render_onda_animada(tick, "Escuchando posible comando 'Conejo'..."))
+                    elif hablando_wake:
+                        buffer_wake.append(bloque)
+                        silencio_wake_chunks += 1
+                        # Esperar 0.75s de pausa para evaluar la palabra clave
+                        if silencio_wake_chunks >= 3 or len(buffer_wake) >= 16:
+                            audio_wake = np.concatenate(buffer_wake, axis=0)
+                            buffer_wake.clear()
+                            hablando_wake = False
+                            silencio_wake_chunks = 0
 
-    # Remuestrear exactamente de fs_nativa (ej. 48000 / 44100 Hz) a 16000 Hz
-    target_fs = 16000
-    if fs_nativa != target_fs:
-        from math import gcd
-        g = gcd(fs_nativa, target_fs)
-        audio_16k = resample_poly(audio_f32, target_fs // g, fs_nativa // g).astype(np.float32)
-    else:
-        audio_16k = audio_f32.astype(np.float32)
+                            if len(audio_wake) >= fs_nativa * 0.35:
+                                live.update(render_onda_animada(tick, "Verificando palabra clave..."))
+                                audio_16k = _remuestrear_16k(audio_wake, fs_nativa)
+                                segs, _ = modelo_stt.transcribe(
+                                    audio_16k,
+                                    language="es",
+                                    beam_size=2,
+                                    vad_filter=True,
+                                    condition_on_previous_text=False,
+                                    no_speech_threshold=0.6
+                                )
+                                txt_wake = " ".join(s.text.strip() for s in segs).strip()
+                                txt_low = txt_wake.lower()
+
+                                if any(k in txt_low for k in ["desactivar voz", "salir de voz", "apagar voz"]):
+                                    live.update(Text(""))
+                                    return "SALIR_VOZ", None
+
+                                m_wake = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_low, flags=re.IGNORECASE)
+                                if m_wake:
+                                    wake_detectado = True
+                                    # Extraer el resto de la oración con mayúsculas originales si el usuario habló de corrido
+                                    m_orig = re.search(r"\bconej[oa]s?\b[,.:;!?\s]*(.*)", txt_wake, flags=re.IGNORECASE)
+                                    resto = m_orig.group(1).strip() if m_orig else ""
+                                    if len(resto) >= 3:
+                                        frase_directa = resto
+                    else:
+                        live.update(render_onda_animada(tick, "En espera: di 'Conejo' para hablar (Ctrl+C para teclado)..."))
+
+                    tick += 1
+                live.update(Text(""))
+    except KeyboardInterrupt:
+        console.print("\n[dim]Saliendo del modo voz...[/dim]\n")
+        return "SALIR_VOZ", None
+    except Exception as exc:
+        console.print(f"[bold red]✖ Error de micrófono ({nombre_mic}):[/bold red] {exc}")
+        console.print("[yellow]Desactivando modo voz. Usa [bold]/microfono[/bold] para elegir otro dispositivo.[/yellow]\n")
+        return "ERROR_MIC", None
+
+    # Si el usuario dijo "Conejo, qué hora es" de corrido, devolver la frase directa sin volver a grabar
+    if frase_directa:
+        console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{frase_directa}[/white]")
+        return "OK", frase_directa
+
+    # FASE 2: Escucha activa hasta detectar ~1.5s de silencio tras hablar
+    buffer_activo = []
+    habla_iniciada = False
+    silencio_chunks = 0
+    max_chunks_espera_inicio = int(8.0 / chunk_dur)   # hasta 8s para empezar a hablar
+    max_chunks_grabacion = int(30.0 / chunk_dur)      # hasta 30s de frase continua
+    chunks_silencio_fin = int(1.5 / chunk_dur)        # 1.5s de silencio = fin de turno (auto-Enter)
+
+    try:
+        with sd.InputStream(device=dev_id, samplerate=fs_nativa, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
+            with Live(render_onda_animada(0, "🐇 Te escucho... habla ahora (se enviará al guardar silencio)"), console=console, refresh_per_second=16) as live:
+                tick = 0
+                while len(buffer_activo) < max_chunks_grabacion:
+                    data, _ = stream.read(chunk_samples)
+                    bloque = data[:, 0].copy()
+                    bloque_ac = bloque - np.mean(bloque)
+                    rms = float(np.sqrt(np.mean(bloque_ac ** 2)))
+
+                    buffer_activo.append(bloque)
+                    if rms >= umbral_voz:
+                        habla_iniciada = True
+                        silencio_chunks = 0
+                        live.update(render_onda_animada(tick, "🔴 Grabando tu voz... (haz pausa para enviar)"))
+                    else:
+                        silencio_chunks += 1
+                        if not habla_iniciada:
+                            live.update(render_onda_animada(tick, "🐇 Te escucho... esperando tu voz..."))
+                            if silencio_chunks >= max_chunks_espera_inicio:
+                                live.update(Text(""))
+                                console.print("[dim]No escuché consulta tras 'Conejo'. Volviendo a modo espera...[/dim]")
+                                return "VACIO", None
+                        else:
+                            live.update(render_onda_animada(tick, "🔴 Pausa detectada, enviando..."))
+                            if silencio_chunks >= chunks_silencio_fin:
+                                break
+                    tick += 1
+                live.update(Text(""))
+    except KeyboardInterrupt:
+        console.print("\n[dim]Saliendo del modo voz...[/dim]\n")
+        return "SALIR_VOZ", None
+    except Exception as exc:
+        console.print(f"[bold red]✖ Error de micrófono:[/bold red] {exc}\n")
+        return "ERROR_MIC", None
+
+    if not habla_iniciada or not buffer_activo:
+        return "VACIO", None
+
+    audio_total = np.concatenate(buffer_activo, axis=0)
+    audio_16k = _remuestrear_16k(audio_total, fs_nativa)
 
     texto_transcrito = ""
     with Live(render_onda_animada(0, "Transcribiendo voz con Whisper local..."), console=console, refresh_per_second=16) as live:
         try:
-            modelo_stt = WhisperModel("base", device="cpu", compute_type="int8", download_root=VOICE_DIR)
             segmentos, _ = modelo_stt.transcribe(
                 audio_16k,
                 language="es",
@@ -664,15 +823,19 @@ def grabar_y_transcribir_stt(session):
         except Exception as exc:
             live.update(Text(""))
             console.print(f"[bold red]✖ Error al transcribir audio:[/bold red] {exc}\n")
-            return None
+            return "VACIO", None
         live.update(Text(""))
 
     if not texto_transcrito:
-        console.print("[yellow]⚠ No se reconoció habla clara en el audio.[/yellow]\n")
-        return None
+        console.print("[dim]No se entendió habla clara. Volviendo a espera ('Conejo')...[/dim]")
+        return "VACIO", None
+
+    if any(k in texto_transcrito.lower() for k in ["desactivar voz", "salir de voz", "apagar voz"]):
+        console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{texto_transcrito}[/white]")
+        return "SALIR_VOZ", None
 
     console.print(f"[bold green]🗣️ Tú:[/bold green] [white]{texto_transcrito}[/white]")
-    return texto_transcrito
+    return "OK", texto_transcrito
 
 # ==========================================================
 # GESTIÓN DE SKILLS BAJO DEMANDA (~/.conejo_blanco/skills/)
@@ -2267,8 +2430,12 @@ def main():
                 else:
                     prefijo_agente = "❯"
                 if modo_voz:
-                    entrada = grabar_y_transcribir_stt(session)
-                    if not entrada:
+                    estado_stt, entrada = grabar_y_transcribir_stt(session)
+                    if estado_stt in ("SALIR_VOZ", "ERROR_MIC"):
+                        modo_voz = False
+                        console.print("Modo Voz: [yellow]DESACTIVADO[/yellow]\n")
+                        continue
+                    if estado_stt != "OK" or not entrada:
                         continue
                 else:
                     entrada = session.prompt([('class:prompt', f'[{modelo_actual}] {prefijo_agente} ')]).strip()
@@ -2342,7 +2509,7 @@ def main():
                         else:
                             continue
                     modo_voz = not modo_voz
-                    estado = "[bold green]ACTIVADO (habla por micrófono y Conejo Blanco responderá en voz alta)[/bold green]" if modo_voz else "[yellow]DESACTIVADO[/yellow]"
+                    estado = "[bold green]ACTIVADO (di 'Conejo' para hablar; al guardar silencio se envía solo)[/bold green]" if modo_voz else "[yellow]DESACTIVADO[/yellow]"
                     console.print(f"Modo Voz: {estado}\n")
                     continue
                 if entrada.lower() == '/skills':
