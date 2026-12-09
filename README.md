@@ -15,6 +15,22 @@ by Traker
 
 ---
 
+## Capturas de pantalla
+
+### Debian
+![Captura Debian](screenshot_deb.png)
+
+### ElementaryOS
+![Captura ElementaryOS](screenshot_ele.png)
+
+### Termux Android
+![Captura Termux Android](screenshot_ter.png)
+
+### Windows 11
+![Captura Windows 11](screenshot_win.png)
+
+---
+
 ## ✨ Novedades Principales (v2.8.0)
 
 * **🔔 Notificaciones Sonoras Interactivas de 3 Tonos en Modo Texto:**
@@ -54,23 +70,32 @@ También admite argumentos directos como `conejo -a` (modo agente), `conejo --li
 
 ### 1. 🐧 Linux (Debian, Ubuntu, Linux Mint, elementary OS)
 ```bash
+git clone https://github.com/TrakerDev/conejo_blanco.git
+cd conejo_blanco
 chmod +x instalar_conejo_blanco_linux.sh
 ./instalar_conejo_blanco_linux.sh
 ```
 
 ### 2. 🍎 macOS (Apple Silicon M1/M2/M3/M4 e Intel)
 ```bash
+git clone https://github.com/TrakerDev/conejo_blanco.git
+cd conejo_blanco
 chmod +x instalar_conejo_blanco_mac.sh
 ./instalar_conejo_blanco_mac.sh
 ```
 
 ### 3. 🪟 Windows 10 / 11 (PowerShell / Windows Terminal)
 ```powershell
+git clone https://github.com/TrakerDev/conejo_blanco.git
+cd conejo_blanco
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass; .\instalar_conejo_blanco_windows.ps1
 ```
 
 ### 4. 📱 Android (Termux)
 ```bash
+pkg install -y git
+git clone https://github.com/TrakerDev/conejo_blanco.git
+cd conejo_blanco
 chmod +x instalar_conejo_blanco_android_termux.sh
 ./instalar_conejo_blanco_android_termux.sh
 ```
@@ -105,3 +130,43 @@ chmod +x instalar_conejo_blanco_android_termux.sh
 | `/config` | Muestra los parámetros activos, versión y ruta de `config.json`. |
 | `/limpiar` | Reinicia la conversación y memoria de tareas desde cero. |
 | `/salir` | Limpia la sesión actual y cierra el programa. |
+
+---
+
+## 🗑️ Desinstalación Completa por Sistema Operativo
+
+Los siguientes comandos eliminan por completo **Conejo Blanco** (`~/.conejo_blanco`, entorno virtual, modelos previos de voz si existieran, configuraciones, memoria y lanzadores globales):
+
+### 1. 🐧 Linux (Debian, Ubuntu, Linux Mint, elementary OS)
+```bash
+rm -rf ~/.conejo_blanco && sudo rm -f /usr/local/bin/conejo /usr/local/bin/conejo_blanco
+```
+*(Opcional, si instalaste `libportaudio2` en versiones anteriores con voz)*:
+```bash
+sudo apt-get remove --purge -y libportaudio2 && sudo apt-get autoremove -y
+```
+
+### 2. 🍎 macOS (Apple Silicon / Intel)
+```bash
+rm -rf ~/.conejo_blanco && sudo rm -f /usr/local/bin/conejo /usr/local/bin/conejo_blanco /opt/homebrew/bin/conejo /opt/homebrew/bin/conejo_blanco
+```
+*(Opcional, si instalaste `portaudio` vía Homebrew en versiones anteriores)*:
+```bash
+brew uninstall portaudio
+```
+
+### 3. 🪟 Windows 10 / 11 (PowerShell)
+```powershell
+Remove-Item -Recurse -Force "$env:USERPROFILE\.conejo_blanco" -ErrorAction SilentlyContinue
+$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$BinDir = Join-Path $env:USERPROFILE ".conejo_blanco\bin"
+$CleanPath = ($UserPath -split ';' | Where-Object { $_ -and $_ -ne $BinDir }) -join ';'
+[Environment]::SetEnvironmentVariable("Path", $CleanPath, "User")
+```
+
+### 4. 📱 Android (Termux)
+```bash
+rm -rf ~/.conejo_blanco $PREFIX/bin/conejo $PREFIX/bin/conejo_blanco
+```
+
+*(Nota: Si también deseas eliminar el motor **Ollama** y los modelos locales descargados, ejecuta adicionalmente `rm -rf ~/.ollama` y desinstala el paquete `ollama` de tu sistema).*
