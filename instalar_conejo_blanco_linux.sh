@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.8.13"
+CONEJO_VERSION="2.8.14"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -181,7 +181,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.13"
+VERSION = "2.8.14"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -428,7 +428,9 @@ def _construir_archivo_wav(evento, ruta_wav):
         wf.writeframes(struct.pack(f"<{len(muestras)}h", *muestras))
 
 def asegurar_archivos_sonido():
-    """Pre-genera los 3 clips WAV en ~/.conejo_blanco/sonidos/ para reproducción instantánea."""
+    """Pre-genera los 3 clips WAV en ~/.conejo_blanco/sonidos/ (omitido en Termux)."""
+    if es_termux():
+        return
     os.makedirs(SONIDOS_DIR, exist_ok=True)
     marca = os.path.join(SONIDOS_DIR, ".version")
     regenerar = True
@@ -458,12 +460,13 @@ def asegurar_archivos_sonido():
 def reproducir_tono(evento="envio"):
     """
     Reproduce el clip WAV correspondiente al evento ('envio', 'ia', 'espera')
-    usando el motor nativo de audio de cada SO para que suene idéntico en todos:
+    usando el motor nativo de audio de cada SO (deshabilitado en Termux para evitar pausas):
     - Windows: winsound.PlaySound (reproduce el WAV real, nunca el Beep del sistema)
     - macOS:   afplay
     - Linux:   pw-play / paplay / aplay
-    - Android: play-audio / termux-media-player (si está disponible)
     """
+    if es_termux():
+        return
     try:
         ruta_wav = os.path.join(SONIDOS_DIR, f"{evento}.wav")
         if not os.path.isfile(ruta_wav):
@@ -477,14 +480,6 @@ def reproducir_tono(evento="envio"):
         if sys.platform == "darwin":
             if shutil.which("afplay"):
                 subprocess.run(["afplay", ruta_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
-
-        if es_termux():
-            for bin_t in ["play-audio", "termux-media-player"]:
-                if shutil.which(bin_t):
-                    cmd_t = [bin_t, "play", ruta_wav] if bin_t == "termux-media-player" else [bin_t, ruta_wav]
-                    subprocess.run(cmd_t, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    return
             return
 
         for bin_audio in ["pw-play", "paplay", "aplay"]:
