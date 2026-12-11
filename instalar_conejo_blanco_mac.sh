@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.8.10"
+CONEJO_VERSION="2.8.11"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -173,7 +173,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.10"
+VERSION = "2.8.11"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -308,6 +308,8 @@ COMANDOS_INTERNOS = {
     "/skills": "Lista las skills especializadas disponibles en ~/.conejo_blanco/skills/",
     "/skill": "Activa o desactiva una skill en la sesión actual (ej. /skill ffmpeg o /skill off)",
     "/crear_skill": "Crea una plantilla de skill nueva en ~/.conejo_blanco/skills/ (ej. /crear_skill nginx)",
+    "/generarskill": "Genera automáticamente una skill completa con IA (ej. /generarskill wget)",
+    "/generaskill": "Alias de /generarskill para crear una skill completa con IA",
     "/tareas": "Muestra la memoria de tareas (archivos creados, dependencias instaladas y pasos realizados)",
     "/historial": "Muestra el historial de comandos ejecutados en terminal con duración y estado",
     "/procesos": "Muestra procesos ejecutándose en segundo plano y permite consultar su salida",
@@ -519,18 +521,46 @@ keywords: git, commit, push, pull, rama, branch, repositorio, github, merge, sta
 - Revisar estado y cambios: `git status -s && git diff --stat`
 - Subir cambios: `git add . && git commit -m "mensaje descriptivo" && git push`
 - Ver historial compacto: `git log --oneline -n 10`
+""",
+    "generarskill.md": """---
+nombre: generarskill
+descripcion: Genera y guarda una skill especializada en ~/.conejo_blanco/skills/ para cualquier herramienta o proceso
+keywords: generarskill, generaskill, generar skill, nueva skill
+---
+Eres un generador de skills para Conejo Blanco CLI.
+Cuando se te pida generar una skill para un `<proceso>` o herramienta (por ejemplo `wget`, `curl`, `ffmpeg`, `docker`, etc.):
+1. Inspecciona si la herramienta existe localmente (`which <proceso>` o `<proceso> --help` breve si estás en modo agente) o usa su sintaxis oficial.
+2. Redacta el archivo Markdown con el formato exacto:
+```markdown
+---
+nombre: <proceso_en_minusculas>
+descripcion: <descripcion breve y clara de lo que hace>
+keywords: <proceso>, <sinonimo1>, <sinonimo2>, <caso_de_uso>
+---
+Instrucciones y comandos prácticos para <proceso>:
+- <Caso de uso 1 (ej. descargar/leer contenido de una URL y extraer datos)>: `<comando exacto>`
+- <Caso de uso 2>: `<comando exacto>`
+```
+3. Asegúrate de incluir siempre ejemplos reales para que el agente pueda recibir una URL o parámetro del usuario, leer/procesar su contenido y devolver exactamente lo solicitado.
 """
 }
 
 def inicializar_skills_por_defecto():
     os.makedirs(SKILLS_DIR, exist_ok=True)
-    # Solo poblar las skills base si la carpeta está vacía
     existentes = [f for f in os.listdir(SKILLS_DIR) if f.endswith(".md")]
     if not existentes:
         for fname, contenido in DEFAULT_SKILLS.items():
             try:
                 with open(os.path.join(SKILLS_DIR, fname), "w", encoding="utf-8") as f:
                     f.write(contenido.strip() + "\n")
+            except Exception:
+                pass
+    else:
+        ruta_gen = os.path.join(SKILLS_DIR, "generarskill.md")
+        if not os.path.isfile(ruta_gen) and "generarskill.md" in DEFAULT_SKILLS:
+            try:
+                with open(ruta_gen, "w", encoding="utf-8") as f:
+                    f.write(DEFAULT_SKILLS["generarskill.md"].strip() + "\n")
             except Exception:
                 pass
 
@@ -602,6 +632,75 @@ def mostrar_skills(skill_activa):
     console.print()
     console.print(tabla)
     console.print("[dim]Activa una skill fija con [bold]/skill <nombre>[/bold] (o se cargarán automáticamente según tu consulta).[/dim]\n")
+
+def generar_skill_con_ia(proceso, modelo_actual, temperatura_actual, session):
+    """Genera una skill completa con IA para el proceso indicado y la guarda en ~/.conejo_blanco/skills/."""
+    proceso_raw = proceso.strip()
+    if not proceso_raw:
+        console.print("[yellow]Especifica el proceso o herramienta. Ejemplo: [bold]/generarskill wget[/bold][/yellow]\n")
+        return None
+
+    nombre_limpio = re.sub(r"[^a-zA-Z0-9_-]", "_", proceso_raw.split()[0].lower())
+    os.makedirs(SKILLS_DIR, exist_ok=True)
+    ruta = os.path.join(SKILLS_DIR, f"{nombre_limpio}.md")
+
+    console.print(f"[cyan]🧩 Generando skill especializada para [bold]{proceso_raw}[/bold] con {modelo_actual}...[/cyan]")
+
+    # Si es una herramienta CLI en el sistema, obtener una vista rápida de --help para enriquecer al modelo
+    ayuda_local = ""
+    bin_path = shutil.which(proceso_raw.split()[0])
+    if bin_path:
+        try:
+            res_h = subprocess.run([bin_path, "--help"], capture_output=True, text=True, timeout=3)
+            salida_h = (res_h.stdout or res_h.stderr or "").strip()
+            if salida_h:
+                ayuda_local = f"\n\nReferencia rápida de `{proceso_raw.split()[0]} --help`:\n{salida_h[:1500]}"
+        except Exception:
+            pass
+
+    prompt_sistema = (
+        "Eres un experto en automatización de terminal y generador de skills para Conejo Blanco CLI. "
+        "Genera ÚNICAMENTE el contenido de un archivo Markdown de skill (sin bloques ```markdown externos ni explicaciones fuera del archivo). "
+        "Debe empezar exactamente con:\n"
+        "---\n"
+        f"nombre: {nombre_limpio}\n"
+        "descripcion: <descripción en español de una línea>\n"
+        f"keywords: {nombre_limpio}, <palabras clave separadas por coma>\n"
+        "---\n"
+        "Seguido de instrucciones prácticas en español y comandos listos para usar. "
+        "Si la herramienta trabaja con URLs o red (como wget o curl), incluye instrucciones claras para recibir una URL del usuario, "
+        "descargar/leer su contenido (por ejemplo a stdout con `-qO-` o archivo temporal) y extraer o procesar la información que el usuario pida."
+    )
+
+    mensajes_gen = [
+        {"role": "system", "content": prompt_sistema},
+        {"role": "user", "content": f"Crea la skill completa para: {proceso_raw}{ayuda_local}"}
+    ]
+
+    try:
+        respuesta = consultar_modelo(mensajes_gen, modelo_actual, min(temperatura_actual, 0.25), modo_lite=False)
+    except Exception as e:
+        console.print(f"[bold red]Error al generar la skill:[/bold red] {e}\n")
+        return None
+
+    if not respuesta:
+        return None
+
+    contenido_md = respuesta.strip()
+    contenido_md = re.sub(r"^```(?:markdown|md)?\s*|\s*```$", "", contenido_md, flags=re.IGNORECASE).strip()
+
+    if not contenido_md.startswith("---"):
+        contenido_md = (
+            f"---\nnombre: {nombre_limpio}\n"
+            f"descripcion: Skill especializada para {proceso_raw}\n"
+            f"keywords: {nombre_limpio}\n---\n\n{contenido_md}"
+        )
+
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write(contenido_md + "\n")
+
+    console.print(f"[green]✔ Skill [bold]{nombre_limpio}[/bold] generada y guardada en:[/green] [bold cyan]{ruta}[/bold cyan]\n")
+    return nombre_limpio
 
 def crear_plantilla_skill(nombre):
     nombre_limpio = re.sub(r"[^a-zA-Z0-9_-]", "_", nombre.strip().lower())
@@ -908,21 +1007,68 @@ def mostrar_procesos_bg():
     console.print(tabla)
     console.print()
 
+def comando_usa_sudo_linux(comando):
+    """Detecta si estamos en Linux (no Termux) y el comando invoca sudo."""
+    if not sys.platform.startswith("linux") or es_termux():
+        return False
+    return bool(re.search(r"(^|[;&|\s(])sudo\b", comando))
+
+def pedir_password_sudo_linux():
+    """Solicita la contraseña de sudo ocultando caracteres y valida si ya hay caché de credenciales."""
+    import getpass
+    try:
+        chk = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if chk.returncode == 0:
+            return ""
+    except Exception:
+        pass
+
+    console.print("[bold yellow]🔐 Este comando requiere privilegios de administrador (sudo) en Linux.[/bold yellow]")
+    try:
+        pwd = getpass.getpass("Contraseña de sudo: ")
+        return pwd
+    except (KeyboardInterrupt, EOFError):
+        return None
+
+def preparar_comando_sudo_linux(comando, password_sudo):
+    """Inyecta sudo -S en las invocaciones de sudo para leer la contraseña desde stdin sin bloquear."""
+    if password_sudo is None:
+        return comando
+    # Si ya tiene credenciales cacheadas (password_sudo == ""), usar sudo -n para evitar cuelgues
+    if password_sudo == "":
+        return re.sub(r"(^|[;&|\s(])sudo(?!\s+-[nSk])\b", r"\1sudo -n", comando)
+    return re.sub(r"(^|[;&|\s(])sudo(?!\s+-[nSk])\b", r"\1sudo -S -p ''", comando)
+
 def ejecutar_comando_sistema(comando):
     """
     Ejecuta un comando con:
+    - Solicitud interactiva de contraseña si usa sudo en Linux
     - Countdown de 5 minutos máximo (05:00 -> 00:00)
-    - Ejecución asíncrona no bloqueante (si tarda >12s o presionas Ctrl+C, pasa a segundo plano y sigue trabajando)
+    - Ejecución asíncrona no bloqueante (si tarda >10s o presionas Ctrl+C, pasa a segundo plano y sigue trabajando)
     - Registro en historial de terminal y memoria de tareas
     """
     console.print(Panel(f"[bold yellow]$ {comando}[/bold yellow]", title="⚡ Ejecutando en terminal", border_style="yellow", expand=False))
+
+    usa_sudo = comando_usa_sudo_linux(comando)
+    password_sudo = None
+    comando_real = comando
+
+    if usa_sudo:
+        password_sudo = pedir_password_sudo_linux()
+        if password_sudo is None:
+            msg = "Ejecución cancelada: no se proporcionó contraseña de sudo."
+            console.print(f"[dim]✖ {msg}[/dim]\n")
+            registrar_historial_terminal(comando, -2, msg, 0.0, estado="rechazado")
+            return -2, msg
+        comando_real = preparar_comando_sudo_linux(comando, password_sudo)
 
     inicio_ts = time.time()
     try:
         if sys.platform == "win32":
             proc = subprocess.Popen(
-                comando,
+                comando_real,
                 shell=True,
+                stdin=subprocess.PIPE if usa_sudo else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -931,8 +1077,9 @@ def ejecutar_comando_sistema(comando):
             )
         else:
             proc = subprocess.Popen(
-                comando,
+                comando_real,
                 shell=True,
+                stdin=subprocess.PIPE if usa_sudo else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -940,6 +1087,16 @@ def ejecutar_comando_sistema(comando):
                 errors="replace",
                 preexec_fn=os.setsid
             )
+        if usa_sudo and proc.stdin is not None:
+            try:
+                if password_sudo:
+                    proc.stdin.write(password_sudo + "\n")
+                proc.stdin.flush()
+                proc.stdin.close()
+            except Exception:
+                pass
+            finally:
+                password_sudo = None
     except Exception as exc:
         duracion = time.time() - inicio_ts
         msg = f"Error al iniciar el comando: {exc}"
@@ -2158,6 +2315,15 @@ def main():
                     continue
                 if entrada.lower() == '/skills':
                     mostrar_skills(skill_fija)
+                    continue
+                if entrada.lower().startswith('/generarskill') or entrada.lower().startswith('/generaskill'):
+                    partes_gs = entrada.split(None, 1)
+                    proceso_sk = partes_gs[1].strip() if len(partes_gs) > 1 else ""
+                    sk_generada = generar_skill_con_ia(proceso_sk, modelo_actual, temperatura_actual, session)
+                    if sk_generada:
+                        skill_fija = sk_generada
+                        mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_fija)
+                        console.print(f"[green]🧩 Skill [bold]{skill_fija}[/bold] activada automáticamente en esta sesión.[/green]\n")
                     continue
                 if entrada.lower().startswith('/crear_skill'):
                     nombre_sk = entrada[12:].strip() if len(entrada) > 12 else ""
