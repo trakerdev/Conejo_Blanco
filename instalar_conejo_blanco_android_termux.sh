@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.8.11"
+CONEJO_VERSION="2.8.13"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -164,7 +164,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.11"
+VERSION = "2.8.13"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -366,106 +366,116 @@ def formatear_tiempo(segundos):
 
 
 # ==========================================================
-# NOTIFICACIONES SONORAS INTERACTIVAS (3 TONOS DIFERENCIADOS)
+# NOTIFICACIONES SONORAS INTERACTIVAS UNIFICADAS (WAV CLIPS)
 # ==========================================================
-def _reproducir_wav_nativo(evento):
-    """Respaldo 100% nativo usando stdlib (wave/struct/math) + pw-play/paplay/aplay/afplay."""
+SONIDOS_DIR = os.path.join(APP_DIR, "sonidos")
+SONIDOS_VERSION_TAG = "v2_44100hz"
+
+EVENTOS_SONIDO = {
+    # Tono 1: Usuario envía petición (Do5 -> Mi5, suave y definido)
+    "envio": [(523.25, 0.075, 0.46), (659.25, 0.095, 0.52)],
+    # Tono 2: La IA comienza a responder (Sol5 -> Si5, cristalino)
+    "ia": [(783.99, 0.085, 0.50), (987.77, 0.115, 0.56)],
+    # Tono 3: Turno terminado, listo para esperar al usuario (La4 -> Do5)
+    "espera": [(440.00, 0.065, 0.42), (523.25, 0.085, 0.48)],
+}
+
+def _construir_archivo_wav(evento, ruta_wav):
+    """Genera un archivo WAV PCM 16-bit 44.1kHz idéntico en todos los sistemas operativos."""
     import wave
     import struct
 
-    fs = 22050
-    if evento == "envio":
-        notas = [(523.25, 0.07, 0.45), (659.25, 0.09, 0.50)]
-    elif evento == "ia":
-        notas = [(783.99, 0.08, 0.48), (987.77, 0.11, 0.55)]
-    else:
-        notas = [(440.00, 0.06, 0.40), (523.25, 0.08, 0.45)]
+    fs = 44100
+    notas = EVENTOS_SONIDO.get(evento, EVENTOS_SONIDO["envio"])
 
-    muestras = [0] * int(fs * 0.03)
+    # Silencio inicial breve para evitar cortes del driver de audio (especialmente en Windows)
+    muestras = [0] * int(fs * 0.04)
     for freq, dur, amp in notas:
         total = int(fs * dur)
         for i in range(total):
-            env = math.sin(math.pi * (i / total))
-            val = amp * env * math.sin(2.0 * math.pi * freq * (i / fs))
+            progreso = i / total
+            # Envolvente Hann suave (sin clics al inicio ni al final)
+            env = 0.5 * (1.0 - math.cos(2.0 * math.pi * progreso))
+            # Fundamental + armónico sutil para calidez acústica en altavoces y audífonos
+            onda = (0.88 * math.sin(2.0 * math.pi * freq * (i / fs)) +
+                    0.12 * math.sin(2.0 * math.pi * (freq * 2.0) * (i / fs)))
+            val = amp * env * onda
             muestras.append(max(-32767, min(32767, int(val * 32767))))
-    muestras.extend([0] * int(fs * 0.04))
+    muestras.extend([0] * int(fs * 0.05))
 
-    ruta_wav = os.path.join(APP_DIR, f".tono_{evento}.wav")
-    if not os.path.isfile(ruta_wav):
-        os.makedirs(APP_DIR, exist_ok=True)
-        with wave.open(ruta_wav, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(fs)
-            wf.writeframes(struct.pack(f"<{len(muestras)}h", *muestras))
+    os.makedirs(os.path.dirname(ruta_wav), exist_ok=True)
+    with wave.open(ruta_wav, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(fs)
+        wf.writeframes(struct.pack(f"<{len(muestras)}h", *muestras))
 
-    reproductores = ["afplay"] if sys.platform == "darwin" else ["pw-play", "paplay", "aplay"]
-    for bin_audio in reproductores:
-        if shutil.which(bin_audio):
-            subprocess.run([bin_audio, ruta_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
+def asegurar_archivos_sonido():
+    """Pre-genera los 3 clips WAV en ~/.conejo_blanco/sonidos/ para reproducción instantánea."""
+    os.makedirs(SONIDOS_DIR, exist_ok=True)
+    marca = os.path.join(SONIDOS_DIR, ".version")
+    regenerar = True
+    if os.path.isfile(marca):
+        try:
+            with open(marca, "r", encoding="utf-8") as f:
+                if f.read().strip() == SONIDOS_VERSION_TAG:
+                    regenerar = False
+        except Exception:
+            pass
+
+    for ev in EVENTOS_SONIDO:
+        ruta = os.path.join(SONIDOS_DIR, f"{ev}.wav")
+        if regenerar or not os.path.isfile(ruta) or os.path.getsize(ruta) < 100:
+            try:
+                _construir_archivo_wav(ev, ruta)
+            except Exception:
+                pass
+
+    if regenerar:
+        try:
+            with open(marca, "w", encoding="utf-8") as f:
+                f.write(SONIDOS_VERSION_TAG + "\n")
+        except Exception:
+            pass
 
 def reproducir_tono(evento="envio"):
     """
-    Reproduce notificaciones acústicas suaves y diferenciadas en modo texto (sin STT/TTS):
-    - 'envio':   tono ascendente suave (523 Hz -> 659 Hz) cuando el usuario envía una petición.
-    - 'ia':      acorde cristalino (784 Hz -> 988 Hz) justo cuando la IA comienza a responder.
-    - 'espera':  pulso breve de cierre (440 Hz -> 523 Hz) cuando vuelve a quedar listo para el usuario.
+    Reproduce el clip WAV correspondiente al evento ('envio', 'ia', 'espera')
+    usando el motor nativo de audio de cada SO para que suene idéntico en todos:
+    - Windows: winsound.PlaySound (reproduce el WAV real, nunca el Beep del sistema)
+    - macOS:   afplay
+    - Linux:   pw-play / paplay / aplay
+    - Android: play-audio / termux-media-player (si está disponible)
     """
-    if es_termux():
-        return
     try:
-        import numpy as np
-        import sounddevice as sd
+        ruta_wav = os.path.join(SONIDOS_DIR, f"{evento}.wav")
+        if not os.path.isfile(ruta_wav):
+            _construir_archivo_wav(evento, ruta_wav)
 
-        fs = 22050
-        pad_ini = np.zeros(int(fs * 0.03), dtype=np.float32)
-        pad_fin = np.zeros(int(fs * 0.04), dtype=np.float32)
-
-        if evento == "envio":
-            # Tono 1: Petición enviada por el usuario (Do5 -> Mi5)
-            t1 = np.linspace(0, 0.07, int(fs * 0.07), endpoint=False)
-            t2 = np.linspace(0, 0.09, int(fs * 0.09), endpoint=False)
-            n1 = 0.45 * np.sin(np.pi * (t1 / 0.07)) * np.sin(2 * np.pi * 523.25 * t1)
-            n2 = 0.50 * np.sin(np.pi * (t2 / 0.09)) * np.sin(2 * np.pi * 659.25 * t2)
-            onda = np.concatenate([pad_ini, n1, n2, pad_fin]).astype(np.float32)
-        elif evento == "ia":
-            # Tono 2: La IA va a contestar (Sol5 -> Si5)
-            t1 = np.linspace(0, 0.08, int(fs * 0.08), endpoint=False)
-            t2 = np.linspace(0, 0.11, int(fs * 0.11), endpoint=False)
-            n1 = 0.48 * np.sin(np.pi * (t1 / 0.08)) * np.sin(2 * np.pi * 783.99 * t1)
-            n2 = 0.55 * np.sin(np.pi * (t2 / 0.11)) * np.sin(2 * np.pi * 987.77 * t2)
-            onda = np.concatenate([pad_ini, n1, n2, pad_fin]).astype(np.float32)
-        else:
-            # Tono 3: Listo nuevamente para esperar respuesta del usuario (La4 -> Do5)
-            t1 = np.linspace(0, 0.06, int(fs * 0.06), endpoint=False)
-            t2 = np.linspace(0, 0.08, int(fs * 0.08), endpoint=False)
-            n1 = 0.40 * np.sin(np.pi * (t1 / 0.06)) * np.sin(2 * np.pi * 440.00 * t1)
-            n2 = 0.45 * np.sin(np.pi * (t2 / 0.08)) * np.sin(2 * np.pi * 523.25 * t2)
-            onda = np.concatenate([pad_ini, n1, n2, pad_fin]).astype(np.float32)
-
-        sd.play(onda, samplerate=fs)
-        sd.wait()
-    except Exception:
         if sys.platform == "win32":
-            try:
-                import winsound
-                if evento == "envio":
-                    winsound.Beep(523, 70)
-                    winsound.Beep(659, 90)
-                elif evento == "ia":
-                    winsound.Beep(784, 80)
-                    winsound.Beep(988, 110)
-                else:
-                    winsound.Beep(440, 60)
-                    winsound.Beep(523, 80)
-            except Exception:
-                pass
-        else:
-            try:
-                _reproducir_wav_nativo(evento)
-            except Exception:
-                pass
+            import winsound
+            winsound.PlaySound(ruta_wav, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+            return
+
+        if sys.platform == "darwin":
+            if shutil.which("afplay"):
+                subprocess.run(["afplay", ruta_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+
+        if es_termux():
+            for bin_t in ["play-audio", "termux-media-player"]:
+                if shutil.which(bin_t):
+                    cmd_t = [bin_t, "play", ruta_wav] if bin_t == "termux-media-player" else [bin_t, ruta_wav]
+                    subprocess.run(cmd_t, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+            return
+
+        for bin_audio in ["pw-play", "paplay", "aplay"]:
+            if shutil.which(bin_audio):
+                subprocess.run([bin_audio, ruta_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+    except Exception:
+        pass
 
 # ==========================================================
 # GESTIÓN DE SKILLS BAJO DEMANDA (~/.conejo_blanco/skills/)
@@ -516,23 +526,17 @@ keywords: git, commit, push, pull, rama, branch, repositorio, github, merge, sta
     "generarskill.md": """---
 nombre: generarskill
 descripcion: Genera y guarda una skill especializada en ~/.conejo_blanco/skills/ para cualquier herramienta o proceso
-keywords: generarskill, generaskill, generar skill, nueva skill
+keywords: generarskill, generaskill, generar skill, nueva skill, crear skill
 ---
 Eres un generador de skills para Conejo Blanco CLI.
-Cuando se te pida generar una skill para un `<proceso>` o herramienta (por ejemplo `wget`, `curl`, `ffmpeg`, `docker`, etc.):
-1. Inspecciona si la herramienta existe localmente (`which <proceso>` o `<proceso> --help` breve si estás en modo agente) o usa su sintaxis oficial.
-2. Redacta el archivo Markdown con el formato exacto:
-```markdown
----
-nombre: <proceso_en_minusculas>
-descripcion: <descripcion breve y clara de lo que hace>
-keywords: <proceso>, <sinonimo1>, <sinonimo2>, <caso_de_uso>
----
-Instrucciones y comandos prácticos para <proceso>:
-- <Caso de uso 1 (ej. descargar/leer contenido de una URL y extraer datos)>: `<comando exacto>`
-- <Caso de uso 2>: `<comando exacto>`
-```
-3. Asegúrate de incluir siempre ejemplos reales para que el agente pueda recibir una URL o parámetro del usuario, leer/procesar su contenido y devolver exactamente lo solicitado.
+Cuando se te pida generar o crear una skill para un `<proceso>` o herramienta (por ejemplo `wget`, `curl`, `ffmpeg`, `docker`):
+1. Redacta el contenido Markdown completo de la skill con frontmatter YAML (`nombre`, `descripcion`, `keywords`) e instrucciones prácticas y comandos listos para usar.
+2. **GUARDADO OBLIGATORIO DEL ARCHIVO** en la carpeta de skills del usuario:
+   - **En Windows (CMD / PowerShell):** NO uses `cat << 'EOF'` ni `~` sin expandir porque `cmd.exe` falla con heredocs de Bash. Usa Python o PowerShell:
+     `python -c "import pathlib; p=pathlib.Path.home()/'.conejo_blanco'/'skills'/'<proceso>.md'; p.parent.mkdir(parents=True, exist_ok=True); p.write_text('...', encoding='utf-8')"`
+   - **En Linux / macOS / Android Termux:**
+     `mkdir -p "$HOME/.conejo_blanco/skills" && cat << 'EOF' > "$HOME/.conejo_blanco/skills/<proceso>.md"`
+3. Verifica que el archivo exista y confirma al usuario la ruta exacta donde quedó guardado.
 """
 }
 
@@ -548,7 +552,7 @@ def inicializar_skills_por_defecto():
                 pass
     else:
         ruta_gen = os.path.join(SKILLS_DIR, "generarskill.md")
-        if not os.path.isfile(ruta_gen) and "generarskill.md" in DEFAULT_SKILLS:
+        if "generarskill.md" in DEFAULT_SKILLS:
             try:
                 with open(ruta_gen, "w", encoding="utf-8") as f:
                     f.write(DEFAULT_SKILLS["generarskill.md"].strip() + "\n")
@@ -687,8 +691,13 @@ def generar_skill_con_ia(proceso, modelo_actual, temperatura_actual, session):
             f"keywords: {nombre_limpio}\n---\n\n{contenido_md}"
         )
 
-    with open(ruta, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, "w", encoding="utf-8", newline="\n") as f:
         f.write(contenido_md + "\n")
+
+    if not os.path.isfile(ruta) or os.path.getsize(ruta) == 0:
+        console.print(f"[bold red]✖ No se pudo verificar el archivo de skill en:[/bold red] {ruta}\n")
+        return None
 
     console.print(f"[green]✔ Skill [bold]{nombre_limpio}[/bold] generada y guardada en:[/green] [bold cyan]{ruta}[/bold cyan]\n")
     return nombre_limpio
@@ -2042,6 +2051,25 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
 
         mensajes.append({"role": "assistant", "content": respuesta_limpia})
 
+        # Auto-guardado multiplataforma si el modelo redactó una skill con frontmatter YAML y no ejecutó comando
+        if "<EJECUTAR>" not in respuesta_limpia:
+            m_sk_yaml = re.search(
+                r"---\s*\nnombre:\s*([a-zA-Z0-9_-]+)\s*\ndescripcion:\s*.+?\nkeywords:\s*.+?\n---\s*\n.+",
+                respuesta_limpia,
+                re.DOTALL | re.IGNORECASE
+            )
+            if m_sk_yaml and m_sk_yaml.group(1).lower() != "generarskill":
+                sk_auto_name = m_sk_yaml.group(1).strip().lower()
+                sk_body = re.sub(r"^```(?:markdown|md)?\s*|\s*```$", "", m_sk_yaml.group(0).strip(), flags=re.IGNORECASE).strip()
+                os.makedirs(SKILLS_DIR, exist_ok=True)
+                sk_path = os.path.join(SKILLS_DIR, f"{sk_auto_name}.md")
+                try:
+                    with open(sk_path, "w", encoding="utf-8", newline="\n") as f_sk:
+                        f_sk.write(sk_body + "\n")
+                    console.print(f"[green]✔ Skill [bold]{sk_auto_name}[/bold] guardada en:[/green] [bold cyan]{sk_path}[/bold cyan]")
+                except Exception as exc_sk:
+                    console.print(f"[bold red]✖ Error al guardar skill:[/bold red] {exc_sk}")
+
         if not modo_agente:
             console.print()
             return
@@ -2188,6 +2216,7 @@ def main():
 
     asegurar_ollama_activo()
     inicializar_skills_por_defecto()
+    asegurar_archivos_sonido()
 
     modelo_actual = args.model
     temperatura_actual = args.temperature
@@ -2307,9 +2336,17 @@ def main():
                 if entrada.lower() == '/skills':
                     mostrar_skills(skill_fija)
                     continue
-                if entrada.lower().startswith('/generarskill') or entrada.lower().startswith('/generaskill'):
-                    partes_gs = entrada.split(None, 1)
-                    proceso_sk = partes_gs[1].strip() if len(partes_gs) > 1 else ""
+                m_nat_gen = re.match(
+                    r"^(?:usa(?:r)?\s+(?:la\s+)?skill\s+)?(?:generarskill|generaskill)\s+(?:para\s+|de\s+)?(.+)$",
+                    entrada.strip(),
+                    re.IGNORECASE
+                )
+                if entrada.lower().startswith('/generarskill') or entrada.lower().startswith('/generaskill') or m_nat_gen:
+                    if m_nat_gen:
+                        proceso_sk = m_nat_gen.group(1).strip()
+                    else:
+                        partes_gs = entrada.split(None, 1)
+                        proceso_sk = partes_gs[1].strip() if len(partes_gs) > 1 else ""
                     sk_generada = generar_skill_con_ia(proceso_sk, modelo_actual, temperatura_actual, session)
                     if sk_generada:
                         skill_fija = sk_generada
