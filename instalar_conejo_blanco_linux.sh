@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.8.0"
+CONEJO_VERSION="2.8.10"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -58,10 +58,30 @@ case "$OPCION_MODELO" in
 esac
 echo -e "${VERDE}✔ Modelo seleccionado: ${MODELO_ELEGIDO}${RESET}\n"
 
+NICK_ACTUAL=""
+if [ -f "$CONFIG_FILE" ]; then
+    NICK_ACTUAL=$("$APP_DIR/venv/bin/python3" -c 'import json,sys; d=json.load(open(sys.argv[1],"r",encoding="utf-8-sig")); print(str(d.get("nickname",""))[:10])' "$CONFIG_FILE" 2>/dev/null || true)
+    if [ -z "$NICK_ACTUAL" ] && [ -f "$APP_DIR/venv/bin/python" ]; then
+        NICK_ACTUAL=$("$APP_DIR/venv/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1],"r",encoding="utf-8-sig")); print(str(d.get("nickname",""))[:10])' "$CONFIG_FILE" 2>/dev/null || true)
+    fi
+fi
+[ -z "$NICK_ACTUAL" ] && NICK_ACTUAL="Traker"
+while true; do
+    read -rp "Elige tu nickname corto para el chat (máx. 10 caracteres): " NICK_INPUT
+    NICK_INPUT=$(printf "%s" "$NICK_INPUT" | tr -d '[:space:]')
+    [ -z "$NICK_INPUT" ] && NICK_ELEGIDO="${USER:-Usuario}" && break
+    if [ "${#NICK_INPUT}" -le 10 ]; then
+        NICK_ELEGIDO="$NICK_INPUT"
+        break
+    fi
+    echo -e "${AMARILLO}⚠ Debe tener máximo 10 caracteres. Intenta de nuevo.${RESET}"
+done
+echo -e "${VERDE}✔ Nickname configurado: ${NICK_ELEGIDO}${RESET}\n"
+
 if [ "$MODO_ACTUALIZACION" = false ]; then
     echo -e "${AMARILLO}[Paso 1/6] Actualizando repositorios e instalando dependencias base (curl, python3-full, python3-venv, pip)...${RESET}"
     sudo apt-get update -qq
-    sudo apt-get install -y -qq curl python3 python3-full python3-venv python3-pip
+    sudo apt-get install -y -qq curl python3 python3-full python3-venv python3-pip libportaudio2
     echo -e "${VERDE}✔ Dependencias del sistema listas.${RESET}\n"
 
     echo -e "${AMARILLO}[Paso 2/6] Verificando e instalando Ollama para ejecutar modelos locales...${RESET}"
@@ -71,7 +91,12 @@ if [ "$MODO_ACTUALIZACION" = false ]; then
         echo "Ollama ya se encuentra instalado."
     fi
 else
-    echo -e "${AMARILLO}[Paso 1/6] Omitiendo instalación de paquetes del sistema (ya instalados).${RESET}\n"
+    if ! dpkg -s libportaudio2 &> /dev/null; then
+        echo -e "${AMARILLO}[Paso 1/6] Instalando libportaudio2 para notificaciones sonoras...${RESET}"
+        sudo apt-get update -qq && sudo apt-get install -y -qq libportaudio2
+    else
+        echo -e "${AMARILLO}[Paso 1/6] Omitiendo instalación de paquetes del sistema (ya instalados).${RESET}\n"
+    fi
 fi
 
 mkdir -p "$APP_DIR"
@@ -95,7 +120,7 @@ if [ ! -x "$APP_DIR/venv/bin/python3" ]; then
     python3 -m venv "$APP_DIR/venv"
 fi
 "$APP_DIR/venv/bin/pip" install --quiet --upgrade pip
-"$APP_DIR/venv/bin/pip" install --quiet requests rich prompt_toolkit
+"$APP_DIR/venv/bin/pip" install --quiet requests rich prompt_toolkit numpy sounddevice
 echo -e "${VERDE}✔ Entorno virtual listo.${RESET}\n"
 
 echo -e "${AMARILLO}[Paso 5/6] Guardando modelo seleccionado en ${CONFIG_FILE}...${RESET}"
@@ -103,22 +128,25 @@ echo -e "${AMARILLO}[Paso 5/6] Guardando modelo seleccionado en ${CONFIG_FILE}..
 import json, os, sys
 cfg_path = sys.argv[1]
 modelo = sys.argv[2]
+nick = sys.argv[3][:10] if len(sys.argv) > 3 and sys.argv[3] else "Traker"
 data = {
+    "nickname": nick,
     "default_model": modelo,
     "temperature": 0.3,
     "system_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 }
 if os.path.isfile(cfg_path):
     try:
-        with open(cfg_path, "r", encoding="utf-8") as f:
+        with open(cfg_path, "r", encoding="utf-8-sig") as f:
             existente = json.load(f)
         existente["default_model"] = modelo
+        existente["nickname"] = nick
         data = existente
     except Exception:
         pass
 with open(cfg_path, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2, ensure_ascii=False)
-' "$CONFIG_FILE" "$MODELO_ELEGIDO"
+' "$CONFIG_FILE" "$MODELO_ELEGIDO" "$NICK_ELEGIDO"
 echo -e "${VERDE}✔ Configuración actualizada con ${MODELO_ELEGIDO}.${RESET}\n"
 
 echo -e "${AMARILLO}[Paso 6/6] Actualizando el código fuente del cliente y agente CLI (cli.py) y comando global...${RESET}"
@@ -153,7 +181,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.0"
+VERSION = "2.8.10"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -175,6 +203,7 @@ OLLAMA_LOG = os.path.join(APP_DIR, "ollama_serve.log")
 TIMEOUT_MAXIMO_SEGUNDOS = 300  # 5 minutos máximo (countdown 05:00 -> 00:00)
 
 DEFAULT_CONFIG = {
+    "nickname": "Traker",
     "default_model": "gemma2:2b",
     "temperature": 0.3,
     "system_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
@@ -263,7 +292,22 @@ BRAILLE_MAP = [
     [0x40, 0x80],
 ]
 
-console = Console()
+from rich.theme import Theme
+CONEJO_THEME = Theme({
+    "markdown.paragraph": "bright_white",
+    "markdown.text": "bright_white",
+    "markdown.item": "bright_white",
+    "markdown.item.bullet": "bold #20ffc4",
+    "markdown.item.number": "bold #20ffc4",
+    "markdown.h1": "bold bright_white",
+    "markdown.h2": "bold bright_white",
+    "markdown.h3": "bold bright_white",
+    "markdown.strong": "bold bright_white",
+    "markdown.em": "italic bright_white",
+    "markdown.block_quote": "bright_white",
+    "markdown.code": "bold #20ffc4",
+})
+console = Console(theme=CONEJO_THEME)
 
 COMANDOS_INTERNOS = {
     "/agente": "Activa/desactiva el modo agente ejecutor con plan de acción",
@@ -294,6 +338,12 @@ COMANDOS_INTERNOS = {
 
 # Registro global de procesos asíncronos enviados a segundo plano
 PROCESOS_BG = {}
+
+def obtener_nickname(config=None):
+    cfg = config if isinstance(config, dict) else cargar_configuracion()
+    nick = str(cfg.get("nickname") or os.environ.get("USER") or os.environ.get("USERNAME") or "Usuario").strip()
+    nick = re.sub(r"\s+", "", nick)[:10]
+    return nick or "Usuario"
 
 def es_termux():
     return "com.termux" in os.environ.get("PREFIX", "")
@@ -333,6 +383,43 @@ def formatear_tiempo(segundos):
 # ==========================================================
 # NOTIFICACIONES SONORAS INTERACTIVAS (3 TONOS DIFERENCIADOS)
 # ==========================================================
+def _reproducir_wav_nativo(evento):
+    """Respaldo 100% nativo usando stdlib (wave/struct/math) + pw-play/paplay/aplay/afplay."""
+    import wave
+    import struct
+
+    fs = 22050
+    if evento == "envio":
+        notas = [(523.25, 0.07, 0.45), (659.25, 0.09, 0.50)]
+    elif evento == "ia":
+        notas = [(783.99, 0.08, 0.48), (987.77, 0.11, 0.55)]
+    else:
+        notas = [(440.00, 0.06, 0.40), (523.25, 0.08, 0.45)]
+
+    muestras = [0] * int(fs * 0.03)
+    for freq, dur, amp in notas:
+        total = int(fs * dur)
+        for i in range(total):
+            env = math.sin(math.pi * (i / total))
+            val = amp * env * math.sin(2.0 * math.pi * freq * (i / fs))
+            muestras.append(max(-32767, min(32767, int(val * 32767))))
+    muestras.extend([0] * int(fs * 0.04))
+
+    ruta_wav = os.path.join(APP_DIR, f".tono_{evento}.wav")
+    if not os.path.isfile(ruta_wav):
+        os.makedirs(APP_DIR, exist_ok=True)
+        with wave.open(ruta_wav, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(fs)
+            wf.writeframes(struct.pack(f"<{len(muestras)}h", *muestras))
+
+    reproductores = ["afplay"] if sys.platform == "darwin" else ["pw-play", "paplay", "aplay"]
+    for bin_audio in reproductores:
+        if shutil.which(bin_audio):
+            subprocess.run([bin_audio, ruta_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+
 def reproducir_tono(evento="envio"):
     """
     Reproduce notificaciones acústicas suaves y diferenciadas en modo texto (sin STT/TTS):
@@ -387,6 +474,11 @@ def reproducir_tono(evento="envio"):
                 else:
                     winsound.Beep(440, 60)
                     winsound.Beep(523, 80)
+            except Exception:
+                pass
+        else:
+            try:
+                _reproducir_wav_nativo(evento)
             except Exception:
                 pass
 
@@ -1469,6 +1561,26 @@ def mostrar_fetch(modelo_actual, temperatura_actual, modo_agente, auto_ejecutar,
     console.print(tabla)
     console.print()
 
+def comprobar_actualizacion_inicio():
+    """Consulta en GitHub si hay una versión más reciente (timeout breve para no retrasar el arranque)."""
+    try:
+        script_nombre = obtener_script_instalador_so()
+        url_script = f"{GITHUB_RAW_BASE}/{script_nombre}"
+        resp = requests.get(url_script, timeout=2.5)
+        if resp.status_code != 200:
+            return None
+        contenido = resp.text
+        match_ver = re.search(r'CONEJO_VERSION\s*=\s*["\']?([0-9]+\.[0-9]+\.[0-9]+)["\']?', contenido)
+        if not match_ver:
+            match_ver = re.search(r'VERSION\s*=\s*["\']([0-9]+\.[0-9]+\.[0-9]+)["\']', contenido)
+        if match_ver:
+            version_remota = match_ver.group(1)
+            if parsear_version(version_remota) > parsear_version(VERSION):
+                return version_remota
+    except Exception:
+        pass
+    return None
+
 def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_lite=False, skill_activa=None):
     estado_agente = "[bold green]ON[/bold green]" if modo_agente else "[dim]OFF[/dim]"
     estado_auto = "[bold red]AUTO[/bold red]" if auto_ejecutar else "[cyan]MANUAL[/cyan]"
@@ -1488,6 +1600,12 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
         f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
+    version_nueva = comprobar_actualizacion_inicio()
+    if version_nueva:
+        console.print(
+            f"[bold yellow]🚀 ¡Nueva versión disponible (v{version_nueva})![/bold yellow] "
+            f"[white]Ejecuta [bold #20ffc4]/actualizar[/bold #20ffc4] para actualizar Conejo Blanco.[/white]"
+        )
     console.print()
 
 def mostrar_config(modelo_actual, temperatura, system_prompt):
@@ -1497,6 +1615,7 @@ def mostrar_config(modelo_actual, temperatura, system_prompt):
     tabla.add_row("Versión CLI", f"v{VERSION}")
     tabla.add_row("Sistema detectado", detectar_so())
     tabla.add_row("Instalador asignado", obtener_script_instalador_so())
+    tabla.add_row("Nickname", obtener_nickname())
     tabla.add_row("Modelo activo", modelo_actual)
     tabla.add_row("Temperatura", str(temperatura))
     tabla.add_row("Timeout máximo", f"{TIMEOUT_MAXIMO_SEGUNDOS}s (05:00)")
@@ -1606,6 +1725,20 @@ def exportar_markdown(mensajes, modelo_actual, temperatura, nombre_archivo=None)
     except Exception as e:
         console.print(f"[bold red]Error al guardar el archivo:[/bold red] {e}\n")
 
+def _render_respuesta_conejo(contenido_md, en_curso=False, tick=0):
+    from rich.console import Group
+    encabezado = Text()
+    encabezado.append("Conejo ", style="bold bright_white")
+    if en_curso:
+        # Parpadeo suave del globo 💬 junto al conejo 🐰 (~2 veces por segundo a 16 FPS)
+        burbuja = "💬" if (tick // 5) % 2 == 0 else "  "
+        encabezado.append(f"🐰{burbuja}", style="bold")
+    else:
+        encabezado.append("🐰", style="bold")
+    if not contenido_md.strip():
+        return encabezado
+    return Group(encabezado, Markdown(contenido_md, style="bright_white"))
+
 def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
     payload = {
         "model": modelo,
@@ -1651,7 +1784,12 @@ def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
     hilo.start()
 
     tick = 0
-    with Live(render_onda_animada(0, f"Procesando con {modelo}..."), console=console, refresh_per_second=16) as live:
+    with Live(
+        render_onda_animada(0, f"Procesando con {modelo}..."),
+        console=console,
+        refresh_per_second=16,
+        vertical_overflow="visible"
+    ) as live:
         while not estado_stream["finalizado"]:
             texto_actual = estado_stream["texto"]
             vista_limpia = re.sub(r"<RECORDAR>.*?(?:</RECORDAR>|$)", "", texto_actual, flags=re.DOTALL | re.IGNORECASE).strip()
@@ -1663,7 +1801,7 @@ def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
                 live.update(render_onda_animada(tick, "Preparando comando de terminal..."))
             else:
                 vista_sin_tags = re.sub(r"<PLAN>.*?</PLAN>", "", vista_limpia, flags=re.DOTALL | re.IGNORECASE).strip()
-                live.update(Markdown(vista_sin_tags + " ▌"))
+                live.update(_render_respuesta_conejo(vista_sin_tags, en_curso=True, tick=tick))
             tick += 1
             time.sleep(0.06)
 
@@ -1682,7 +1820,7 @@ def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
         if "<EJECUTAR>" in respuesta_final or "<PLAN>" in respuesta_final:
             live.update(Text(""))
         else:
-            live.update(Markdown(vista_final_limpia))
+            live.update(_render_respuesta_conejo(vista_final_limpia, en_curso=False))
 
     return estado_stream["texto"]
 
@@ -1941,11 +2079,12 @@ def main():
     prompt_inicial = " ".join(args.prompt).strip()
 
     estilo_prompt = Style.from_dict({
-        'prompt': 'ansicyan bold',
+        '': '#20ffc4',
+        'prompt': '#20ffc4 bold',
         'completion-menu.completion': 'bg:#1e1e1e #ffffff',
-        'completion-menu.completion.current': 'bg:#00afaf #000000 bold',
+        'completion-menu.completion.current': 'bg:#20ffc4 #000000 bold',
         'completion-menu.meta.completion': 'bg:#1e1e1e #888888',
-        'completion-menu.meta.completion.current': 'bg:#00afaf #111111',
+        'completion-menu.meta.completion.current': 'bg:#20ffc4 #111111',
     })
     session = PromptSession(
         style=estilo_prompt,
@@ -1968,15 +2107,9 @@ def main():
     try:
         while True:
             try:
-                if modo_agente and modo_lite:
-                    prefijo_agente = "⚡🚀"
-                elif modo_agente:
-                    prefijo_agente = "⚡"
-                elif modo_lite:
-                    prefijo_agente = "🚀"
-                else:
-                    prefijo_agente = "❯"
-                entrada = session.prompt([('class:prompt', f'[{modelo_actual}] {prefijo_agente} ')]).strip()
+                simbolo_usuario = "⚡" if modo_agente else ">"
+                nickname_actual = obtener_nickname(cargar_configuracion())
+                entrada = session.prompt([('class:prompt', f'{nickname_actual} {simbolo_usuario} ')]).strip()
 
                 if not entrada:
                     continue

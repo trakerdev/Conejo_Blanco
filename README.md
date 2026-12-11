@@ -1,11 +1,11 @@
-# 🐇 Conejo Blanco CLI & Terminal Agent (v2.8.0)
+# 🐇 Conejo Blanco CLI & Terminal Agent (v2.8.10)
 
 ```text
 Conejo_blanco;
 by Traker
 ```
 
-![Versión](https://img.shields.io/badge/Versión-v2.8.0-brightgreen.svg)
+![Versión](https://img.shields.io/badge/Versión-v2.8.10-brightgreen.svg)
 ![Plataformas](https://img.shields.io/badge/Plataformas-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-blueviolet.svg)
 ![Python](https://img.shields.io/badge/Python-3.8+-blue.svg?logo=python&logoColor=white)
 ![Motor](https://img.shields.io/badge/Motor-Ollama%20Local-black.svg)
@@ -31,7 +31,7 @@ by Traker
 
 ---
 
-## ✨ Novedades Principales (v2.8.0)
+## ✨ Novedades Principales (v2.8.10)
 
 * **🔔 Notificaciones Sonoras Interactivas de 3 Tonos en Modo Texto:**
   1. **Tono de envío (`Do5 -> Mi5`):** Suena cuando el usuario envía una petición o comando.
