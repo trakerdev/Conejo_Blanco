@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.8.14"
+CONEJO_VERSION="2.8.16"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -181,7 +181,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.14"
+VERSION = "2.8.16"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -535,6 +535,15 @@ keywords: git, commit, push, pull, rama, branch, repositorio, github, merge, sta
 - Subir cambios: `git add . && git commit -m "mensaje descriptivo" && git push`
 - Ver historial compacto: `git log --oneline -n 10`
 """,
+    "leerweb.md": """---
+nombre: leerweb
+descripcion: Descarga una URL, limpia etiquetas HTML/scripts/estilos y extrae solo texto legible para resumir o comprender
+keywords: leerweb, leer web, url, http, https, pagina, articulo, resumir web, web
+---
+Cuando el usuario envíe una URL (por ejemplo `https://ejemplo.com`):
+- Si ya recibiste en el contexto el bloque `[CONTENIDO WEB EXTRAÍDO]`, responde directo resumiendo, explicando o respondiendo preguntas sobre ese texto sin repetir comandos.
+- Si necesitas consultar una URL adicional o actualizar el texto, usa un comando no interactivo con timeout corto (máx. 15s) y trunca a un máximo razonable de caracteres para no saturar el contexto.
+""",
     "generarskill.md": """---
 nombre: generarskill
 descripcion: Genera y guarda una skill especializada en ~/.conejo_blanco/skills/ para cualquier herramienta o proceso
@@ -563,13 +572,14 @@ def inicializar_skills_por_defecto():
             except Exception:
                 pass
     else:
-        ruta_gen = os.path.join(SKILLS_DIR, "generarskill.md")
-        if "generarskill.md" in DEFAULT_SKILLS:
-            try:
-                with open(ruta_gen, "w", encoding="utf-8") as f:
-                    f.write(DEFAULT_SKILLS["generarskill.md"].strip() + "\n")
-            except Exception:
-                pass
+        for fname in ("generarskill.md", "leerweb.md"):
+            ruta_sk = os.path.join(SKILLS_DIR, fname)
+            if not os.path.isfile(ruta_sk) and fname in DEFAULT_SKILLS:
+                try:
+                    with open(ruta_sk, "w", encoding="utf-8") as f:
+                        f.write(DEFAULT_SKILLS[fname].strip() + "\n")
+                except Exception:
+                    pass
 
 def listar_skills_disponibles():
     os.makedirs(SKILLS_DIR, exist_ok=True)
@@ -1919,6 +1929,27 @@ def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
         "error": None,
         "not_found": False
     }
+    impreso_idx = 0
+    encabezado_impreso = False
+    suprimir_stream = False
+
+    def _emitir_fragmentos_sin_parpadeo():
+        nonlocal impreso_idx, encabezado_impreso, suprimir_stream
+        texto = estado_stream["texto"]
+        if not texto:
+            return
+        if "<EJECUTAR>" in texto or "<PLAN>" in texto:
+            suprimir_stream = True
+            return
+        limpio = re.sub(r"<RECORDAR>.*?(?:</RECORDAR>|$)", "", texto, flags=re.DOTALL | re.IGNORECASE)
+        if not encabezado_impreso and limpio.strip():
+            console.print("Conejo [bold]🐰[/bold]", style="bold bright_white")
+            encabezado_impreso = True
+        if len(limpio) > impreso_idx:
+            nuevo = limpio[impreso_idx:]
+            impreso_idx = len(limpio)
+            sys.stdout.write(nuevo)
+            sys.stdout.flush()
 
     def _leer_stream():
         try:
@@ -1944,44 +1975,37 @@ def consultar_modelo(mensajes, modelo, temperatura, modo_lite=False):
     hilo = threading.Thread(target=_leer_stream, daemon=True)
     hilo.start()
 
+    # Fase 1: Animación ligera solo mientras espera el primer token (no toca el scroll de respuesta)
     tick = 0
     with Live(
         render_onda_animada(0, f"Procesando con {modelo}..."),
         console=console,
-        refresh_per_second=16,
-        vertical_overflow="visible"
+        refresh_per_second=12,
+        transient=True
     ) as live:
-        while not estado_stream["finalizado"]:
-            texto_actual = estado_stream["texto"]
-            vista_limpia = re.sub(r"<RECORDAR>.*?(?:</RECORDAR>|$)", "", texto_actual, flags=re.DOTALL | re.IGNORECASE).strip()
-            if not estado_stream["primer_token"]:
-                live.update(render_onda_animada(tick, f"Procesando con {modelo}..."))
-            elif "<PLAN>" in texto_actual and "</PLAN>" not in texto_actual:
-                live.update(render_onda_animada(tick, "Elaborando plan de acción..."))
-            elif "<EJECUTAR>" in texto_actual:
-                live.update(render_onda_animada(tick, "Preparando comando de terminal..."))
-            else:
-                vista_sin_tags = re.sub(r"<PLAN>.*?</PLAN>", "", vista_limpia, flags=re.DOTALL | re.IGNORECASE).strip()
-                live.update(_render_respuesta_conejo(vista_sin_tags, en_curso=True, tick=tick))
+        while not estado_stream["finalizado"] and not estado_stream["primer_token"]:
+            live.update(render_onda_animada(tick, f"Procesando con {modelo}..."))
             tick += 1
-            time.sleep(0.06)
+            time.sleep(0.08)
 
-        if estado_stream["not_found"]:
-            live.update(Text(""))
-            console.print(f"[bold red]Error:[/bold red] El modelo '[yellow]{modelo}[/yellow]' no está instalado.")
-            console.print(f"Instálalo con: [cyan]/instalar {modelo}[/cyan]\n")
-            return None
+    # Fase 2: Streaming append-only sin re-renderizado (sin parpadeo y respetando scroll manual)
+    while not estado_stream["finalizado"]:
+        _emitir_fragmentos_sin_parpadeo()
+        time.sleep(0.04)
 
-        if estado_stream["error"] is not None:
-            live.update(Text(""))
-            raise estado_stream["error"]
+    _emitir_fragmentos_sin_parpadeo()
 
-        respuesta_final = estado_stream["texto"]
-        vista_final_limpia = re.sub(r"<RECORDAR>.*?</RECORDAR>", "", respuesta_final, flags=re.DOTALL | re.IGNORECASE).strip()
-        if "<EJECUTAR>" in respuesta_final or "<PLAN>" in respuesta_final:
-            live.update(Text(""))
-        else:
-            live.update(_render_respuesta_conejo(vista_final_limpia, en_curso=False))
+    if encabezado_impreso and not suprimir_stream:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+    if estado_stream["not_found"]:
+        console.print(f"[bold red]Error:[/bold red] El modelo '[yellow]{modelo}[/yellow]' no está instalado.")
+        console.print(f"Instálalo con: [cyan]/instalar {modelo}[/cyan]\n")
+        return None
+
+    if estado_stream["error"] is not None:
+        raise estado_stream["error"]
 
     return estado_stream["texto"]
 
@@ -2200,6 +2224,90 @@ def iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite=False, skill_no
     limpiar_sesion_temporal()
     limpiar_memoria_tareas()
     return [{"role": "system", "content": construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_nombre)}]
+
+def _extraer_texto_html_limpio(html_raw, max_chars=8000):
+    from html.parser import HTMLParser
+
+    class _ExtractorTexto(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.ignorar = 0
+            self.partes = []
+
+        def handle_starttag(self, tag, attrs):
+            t = tag.lower()
+            if t in ("script", "style", "noscript", "svg", "template", "head"):
+                self.ignorar += 1
+            elif t in ("p", "br", "hr", "div", "section", "article", "header", "footer", "nav", "aside", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"):
+                self.partes.append("\n")
+
+        def handle_endtag(self, tag):
+            t = tag.lower()
+            if t in ("script", "style", "noscript", "svg", "template", "head"):
+                self.ignorar = max(0, self.ignorar - 1)
+            elif t in ("p", "div", "section", "article", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"):
+                self.partes.append("\n")
+
+        def handle_data(self, data):
+            if self.ignorar == 0:
+                txt = re.sub(r"[ \t\r\f\v]+", " ", data)
+                if txt.strip():
+                    self.partes.append(txt)
+
+    parser = _ExtractorTexto()
+    parser.feed(html_raw)
+    texto = "".join(parser.partes)
+    lineas = [ln.strip() for ln in texto.splitlines()]
+    lineas_limpias = []
+    for ln in lineas:
+        if ln:
+            lineas_limpias.append(ln)
+        elif lineas_limpias and lineas_limpias[-1] != "":
+            lineas_limpias.append("")
+    resultado = "\n".join(lineas_limpias).strip()
+    if len(resultado) > max_chars:
+        resultado = resultado[:max_chars] + "\n... [TEXTO TRUNCADO] ..."
+    return resultado
+
+def extraer_texto_web(url, timeout=15, max_chars=8000):
+    """Herramienta interna: descarga una URL y devuelve (titulo_o_url, texto_limpio, error)."""
+    from urllib.request import Request, urlopen
+    from urllib.parse import urlparse
+
+    url_limpia = url.strip().strip("<>")
+    parsed = urlparse(url_limpia)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return url_limpia, "", "URL inválida (debe iniciar con http:// o https://)."
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ConejoBlanco/2.8 (+https://github.com/TrakerDev/conejo_blanco)",
+        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
+    }
+    try:
+        req = Request(url_limpia, headers=headers)
+        with urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            charset = resp.get_content_charset() or "utf-8"
+            raw_bytes = resp.read(1_500_000)
+        try:
+            cuerpo = raw_bytes.decode(charset, errors="replace")
+        except Exception:
+            cuerpo = raw_bytes.decode("utf-8", errors="replace")
+
+        if "json" in ctype or "plain" in ctype:
+            texto = re.sub(r"\s+", " ", cuerpo).strip()
+            if len(texto) > max_chars:
+                texto = texto[:max_chars] + "\n... [TEXTO TRUNCADO] ..."
+            return url_limpia, texto, None
+
+        m_title = re.search(r"<title[^>]*>(.*?)</title>", cuerpo, re.DOTALL | re.IGNORECASE)
+        titulo = re.sub(r"\s+", " ", m_title.group(1)).strip() if m_title else url_limpia
+        texto = _extraer_texto_html_limpio(cuerpo, max_chars=max_chars)
+        if not texto:
+            return titulo, "", "La página no devolvió texto visible extraíble."
+        return titulo, texto, None
+    except Exception as exc:
+        return url_limpia, "", str(exc)
 
 def main():
     config = cargar_configuracion()
@@ -2484,7 +2592,24 @@ def main():
                     console.print(f"[dim green]🧩 Skill detectada automáticamente: {skill_turno}[/dim green]")
                 reproducir_tono("envio")
                 mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite, skill_turno)
-                mensajes.append({"role": "user", "content": entrada})
+
+                mensaje_usuario = entrada
+                urls_detectadas = re.findall(r"https?://[^\s<>()]+", entrada)
+                if urls_detectadas and (skill_turno == "leerweb" or skill_fija == "leerweb"):
+                    url_obj = urls_detectadas[0]
+                    console.print(f"[cyan]🌐 Leyendo página web con herramienta interna: [bold]{url_obj}[/bold]...[/cyan]")
+                    titulo_web, texto_web, err_web = extraer_texto_web(url_obj)
+                    if err_web:
+                        console.print(f"[bold red]✖ Error al leer la web:[/bold red] {err_web}\n")
+                        mensaje_usuario = f"{entrada}\n\n[CONTENIDO WEB EXTRAÍDO]\nError al obtener {url_obj}: {err_web}"
+                    else:
+                        console.print(f"[green]✔ Texto extraído ({len(texto_web)} caracteres) — {titulo_web}[/green]")
+                        mensaje_usuario = (
+                            f"{entrada}\n\n[CONTENIDO WEB EXTRAÍDO]\n"
+                            f"Título: {titulo_web}\nURL: {url_obj}\n\n{texto_web}"
+                        )
+
+                mensajes.append({"role": "user", "content": mensaje_usuario})
                 console.print()
                 procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agente, auto_ejecutar, session, base_prompt, modo_lite)
                 reproducir_tono("espera")
