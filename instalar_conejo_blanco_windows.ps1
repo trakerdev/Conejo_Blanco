@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.8.18"
+$CONEJO_VERSION = "2.8.19"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -33,7 +33,7 @@ Write-Host "             ▀████████████▀             
 Write-Host "                 ▀▀▀▀▀▀" -ForegroundColor Cyan
 Write-Host ""
 
-Write-Host "=== INSTALADOR / ACTUALIZADOR DE CONEJO BLANCO v$CONEJO_VERSION (WINDOWS 10 / 11) ===" -ForegroundColor Cyan
+Write-Host "=== CONEJO BLANCO v$CONEJO_VERSION INSTALLER / UPDATER (WINDOWS 10 / 11) ===" -ForegroundColor Cyan
 Write-Host ""
 
 Write-Host "Select language / Selecciona el idioma:" -ForegroundColor Yellow
@@ -217,7 +217,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.18"
+VERSION = "2.8.19"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -258,7 +258,9 @@ TEXTOS_UI = {
         "agent_ok_next": "SALIDA DEL SISTEMA tras ejecutar `{cmd}`:\n{out}\n\nAnaliza este resultado respecto al plan. Si hubo un error, corrígelo con un comando NUEVO. Si falta el siguiente paso del plan, emite <EJECUTAR>nuevo_comando</EJECUTAR>. Si todos los pasos del plan ya terminaron con éxito, entrega el resumen final en texto normal.",
         "agent_rejected": "Comando `{cmd}` rechazado por el usuario por precaución. No vuelvas a pedirlo; busca una alternativa segura o detente.",
         "menu_cmd_label": "Comandos (Tab):",
+        "menu_cmd_items": "/lite | /agente | /auto | /skills | /tareas | /historial | /procesos",
         "menu_sys_label": "Sistema:        ",
+        "menu_sys_items": "/fetch | /instalar | /desinstalar | /modelos | /memoria | /guardar | /limpiar | /actualizar | /salir",
     },
     "en": {
         "sys_prompt": "You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English.",
@@ -271,7 +273,9 @@ TEXTOS_UI = {
         "agent_ok_next": "SYSTEM OUTPUT after running `{cmd}`:\n{out}\n\nAnalyze this result against the plan. If there was an error, fix it with a NEW command. If another step is needed, emit <EJECUTAR>new_command</EJECUTAR>. Otherwise give the final summary.",
         "agent_rejected": "Command `{cmd}` was rejected by the user for safety. Do not ask for it again; find a safe alternative or stop.",
         "menu_cmd_label": "Commands (Tab):",
+        "menu_cmd_items": "/lite | /agent | /auto | /skills | /task | /history | /processes",
         "menu_sys_label": "System:        ",
+        "menu_sys_items": "/fetch | /install | /uninstall | /models | /memory | /save | /clear | /update | /exit",
     },
 }
 
@@ -412,7 +416,22 @@ COMANDOS_INTERNOS = {
     "/archivo": "Carga un archivo al contexto de la sesión",
     "/guardar": "Exporta la conversación actual a Markdown (.md)",
     "/limpiar": "Reinicia la conversación y memoria de tareas desde cero",
-    "/salir": "Limpia la sesión actual y cierra Conejo Blanco"
+    "/salir": "Limpia la sesión actual y cierra Conejo Blanco",
+    "/agent": "Toggle executor agent mode with action plan",
+    "/task": "Show session task memory (created files, installed packages, steps)",
+    "/history": "Show executed terminal command history with duration and status",
+    "/processes": "Show background processes and inspect their output",
+    "/install": "Pull and install a new model in Ollama (e.g. /install qwen2.5-coder:3b)",
+    "/uninstall": "List numbered models to choose one to remove from Ollama",
+    "/models": "List installed models to switch the active model",
+    "/model": "Switch active model and start a clean chat",
+    "/memory": "Show remembered facts and user preferences",
+    "/remember": "Save a permanent fact to memory",
+    "/forget": "Clear long-term persistent memory",
+    "/save": "Export current conversation to Markdown (.md)",
+    "/clear": "Reset conversation and task memory from scratch",
+    "/update": "Check GitHub for a new release and update this CLI",
+    "/exit": "Clear current session and exit Conejo Blanco"
 }
 
 # Registro global de procesos asíncronos enviados a segundo plano
@@ -1661,13 +1680,13 @@ class ConejoCompleter(Completer):
                 if cmd.startswith(texto.lower()):
                     yield Completion(cmd, start_position=-len(texto), display_meta=desc)
             return
-        if texto.lower().startswith("/archivo ") or texto.lower().startswith("/guardar "):
+        if texto.lower().startswith(("/archivo ", "/guardar ", "/save ")):
             prefijo = texto.split(" ", 1)[1]
             sub_doc = document.__class__(prefijo, len(prefijo))
             for comp in self.path_completer.get_completions(sub_doc, complete_event):
                 yield comp
             return
-        if texto.lower().startswith("/modelo ") or texto.lower().startswith("/desinstalar "):
+        if texto.lower().startswith(("/modelo ", "/model ", "/desinstalar ", "/uninstall ")):
             prefijo = texto.split(" ", 1)[1].lower()
             for m in obtener_modelos_locales():
                 nombre = m.get("name", "")
@@ -1675,7 +1694,7 @@ class ConejoCompleter(Completer):
                     tamano_gb = m.get("size", 0) / (1024 ** 3)
                     yield Completion(nombre, start_position=-len(prefijo), display_meta=f"{tamano_gb:.2f} GB")
             return
-        if texto.lower().startswith("/instalar "):
+        if texto.lower().startswith(("/instalar ", "/install ")):
             prefijo = texto.split(" ", 1)[1].lower()
             for nombre, desc in MODELOS_SUGERIDOS.items():
                 if nombre.lower().startswith(prefijo):
@@ -1841,14 +1860,14 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
     lang_act = obtener_idioma()
     lbl_cmd = tr("menu_cmd_label", lang_act)
     lbl_sys = tr("menu_sys_label", lang_act)
+    cmd_markup = " | ".join(f"[bold yellow]{c.strip()}[/bold yellow]" for c in tr("menu_cmd_items", lang_act).split("|"))
+    sys_markup = " | ".join(f"[bold yellow]{c.strip()}[/bold yellow]" for c in tr("menu_sys_items", lang_act).split("|"))
     banner_text = Text.from_markup(
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
         f"[bold cyan]{'Model' if lang_act == 'en' else 'Modelo'}:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
         f"[bold cyan]{'Agent' if lang_act == 'en' else 'Agente'}:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]{'Memory' if lang_act == 'en' else 'Memoria'}:[/bold cyan] {num_hechos}{bg_str}\n"
-        f"[dim]{lbl_cmd}[/dim] [bold yellow]/lite[/bold yellow] | [bold yellow]/agente[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
-        f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
-        f"[dim]{lbl_sys}[/dim] [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | "
-        f"[bold yellow]/modelos[/bold yellow] | [bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
+        f"[dim]{lbl_cmd}[/dim] {cmd_markup}\n"
+        f"[dim]{lbl_sys}[/dim] {sys_markup}"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
     version_nueva = comprobar_actualizacion_inicio()
@@ -2482,26 +2501,26 @@ def main():
 
                 if not entrada:
                     continue
-                if entrada.lower() in ['/salir', 'exit', 'quit']:
+                if entrada.lower() in ['/salir', '/exit', 'exit', 'quit']:
                     mensajes.clear()
                     limpiar_sesion_temporal()
                     limpiar_memoria_tareas()
                     console.print("[dim]Sesión limpiada. Desconectando de la Matrix...[/dim]")
                     break
-                if entrada.lower() == '/actualizar' or entrada.lower().startswith('/actualizar '):
+                if entrada.lower() in ['/actualizar', '/update'] or entrada.lower().startswith('/actualizar ') or entrada.lower().startswith('/update '):
                     forzar_act = "--forzar" in entrada.lower() or "-f" in entrada.lower()
                     verificar_y_actualizar(forzar=forzar_act)
                     continue
-                if entrada.lower() == '/instalar' or entrada.lower().startswith('/instalar '):
-                    modelo_a_instalar = entrada[9:].strip() if len(entrada) > 9 else ""
+                if entrada.lower() in ['/instalar', '/install'] or entrada.lower().startswith('/instalar ') or entrada.lower().startswith('/install '):
+                    modelo_a_instalar = entrada.split(None, 1)[1].strip() if len(entrada.split(None, 1)) > 1 else ""
                     instalado = instalar_modelo_ollama(modelo_a_instalar, session)
                     if instalado:
                         modelo_actual = instalado
                         mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite)
                         console.print(f"[green]✔ Modelo activo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio).[/green]\n")
                     continue
-                if entrada.lower() == '/desinstalar' or entrada.lower().startswith('/desinstalar '):
-                    modelo_a_borrar = entrada[12:].strip() if len(entrada) > 12 else ""
+                if entrada.lower() in ['/desinstalar', '/uninstall'] or entrada.lower().startswith('/desinstalar ') or entrada.lower().startswith('/uninstall '):
+                    modelo_a_borrar = entrada.split(None, 1)[1].strip() if len(entrada.split(None, 1)) > 1 else ""
                     eliminado = desinstalar_modelo_ollama(modelo_a_borrar, modelo_actual, session)
                     if eliminado and (eliminado == modelo_actual or f"{eliminado}:latest" == modelo_actual or eliminado == f"{modelo_actual}:latest"):
                         restantes = obtener_modelos_locales()
@@ -2512,16 +2531,16 @@ def main():
                         else:
                             console.print("[yellow]⚠ No quedan modelos locales instalados. Usa [bold]/instalar <modelo>[/bold] antes de chatear.[/yellow]\n")
                     continue
-                if entrada.lower() == '/tareas':
+                if entrada.lower() in ['/tareas', '/task', '/tasks']:
                     mostrar_memoria_tareas()
                     continue
-                if entrada.lower() == '/historial':
+                if entrada.lower() in ['/historial', '/history']:
                     mostrar_historial_terminal()
                     continue
-                if entrada.lower() == '/procesos':
+                if entrada.lower() in ['/procesos', '/processes']:
                     mostrar_procesos_bg()
                     continue
-                if entrada.lower() == '/agente':
+                if entrada.lower() in ['/agente', '/agent']:
                     modo_agente = not modo_agente
                     mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite)
                     estado = "[bold green]ACTIVADO[/bold green]" if modo_agente else "[yellow]DESACTIVADO[/yellow]"
@@ -2582,24 +2601,24 @@ def main():
                     estado = "[bold red]AUTOMÁTICO (comandos peligrosos siguen pidiendo permiso)[/bold red]" if auto_ejecutar else "[cyan]MANUAL (pide confirmación)[/cyan]"
                     console.print(f"Ejecución de comandos: {estado}\n")
                     continue
-                if entrada.lower() == '/memoria':
+                if entrada.lower() in ['/memoria', '/memory']:
                     mostrar_memoria()
                     continue
-                if entrada.lower().startswith('/recordar '):
-                    dato = entrada[10:].strip()
+                if entrada.lower().startswith('/recordar ') or entrada.lower().startswith('/remember '):
+                    dato = entrada.split(None, 1)[1].strip()
                     if guardar_hecho_memoria(dato):
                         mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite)
                         console.print(f"[green]🧠 Guardado en memoria permanente:[/green] [white]{dato}[/white]\n")
                     else:
                         console.print("[yellow]Ese dato ya estaba en memoria o está vacío.[/yellow]\n")
                     continue
-                if entrada.lower() == '/olvidar':
+                if entrada.lower() in ['/olvidar', '/forget']:
                     if os.path.isfile(MEMORY_FILE):
                         os.remove(MEMORY_FILE)
                     mensajes[0]["content"] = construir_system_prompt(base_prompt, modo_agente, modo_lite)
                     console.print("[yellow]🧹 Memoria persistente de largo plazo borrada.[/yellow]\n")
                     continue
-                if entrada.lower() == '/limpiar':
+                if entrada.lower() in ['/limpiar', '/clear']:
                     skill_fija = None
                     mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, None)
                     console.clear()
@@ -2630,12 +2649,12 @@ def main():
                         mensajes = iniciar_mensajes_limpios(base_prompt, modo_agente, modo_lite, skill_fija)
                         console.print(f"[green]✔ Modelo cambiado a [bold]{modelo_actual}[/bold] (nuevo chat limpio iniciado).[/green]\n")
                     continue
-                if entrada.lower() == '/guardar' or entrada.lower().startswith('/guardar '):
-                    archivo_destino = entrada[8:].strip() if len(entrada) > 8 else None
+                if entrada.lower() in ['/guardar', '/save'] or entrada.lower().startswith('/guardar ') or entrada.lower().startswith('/save '):
+                    archivo_destino = entrada.split(None, 1)[1].strip() if len(entrada.split(None, 1)) > 1 else None
                     exportar_markdown(mensajes, modelo_actual, temperatura_actual, archivo_destino)
                     continue
-                if entrada.lower() == '/modelo' or entrada.lower().startswith('/modelo '):
-                    nuevo_modelo = entrada[8:].strip() if len(entrada) > 8 else ""
+                if entrada.lower() in ['/modelo', '/model'] or entrada.lower().startswith('/modelo ') or entrada.lower().startswith('/model '):
+                    nuevo_modelo = entrada.split(None, 1)[1].strip() if len(entrada.split(None, 1)) > 1 else ""
                     if not nuevo_modelo:
                         elegido = seleccionar_modelo_por_numero(modelo_actual, session)
                         if elegido:
