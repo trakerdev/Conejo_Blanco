@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-CONEJO_VERSION="2.8.17"
+CONEJO_VERSION="2.8.18"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -53,19 +53,25 @@ esac
 if [ "$IDIOMA_ELEGIDO" = "en" ]; then
     MSG_PREV="ℹ Previous installation detected in ${APP_DIR}. Updating scripts while keeping your venv and memory."
     MSG_MODEL_TITLE="Select the default local LLM model for Conejo Blanco:"
-    MSG_MODEL_1="gemma2:2b          (Ultra-light ~1.6 GB, fast)"
-    MSG_MODEL_2="qwen2.5-coder:3b   (Code & terminal agent ~1.9 GB)"
+    MSG_MODEL_1="gemma2:2b          (Ultra-light ~1.6 GB, very fast)"
+    MSG_MODEL_2="qwen2.5-coder:3b   (Specialized in code & terminal agent ~1.9 GB)"
     MSG_MODEL_PROMPT="Choose [1/2] (default 1): "
     MSG_MODEL_OK="✔ Selected model:"
     MSG_NICK_PROMPT="Enter a short chat nickname (max. 10 chars): "
     MSG_NICK_ERR="⚠ Must be at most 10 characters. Try again."
     MSG_NICK_OK="✔ Nickname set:"
-    MSG_STEP1="Checking system dependencies..."
-    MSG_STEP2="Checking Ollama service..."
-    MSG_STEP3="Pulling model"
-    MSG_STEP4="Setting up Python virtual environment..."
-    MSG_STEP5="Saving configuration to"
-    MSG_STEP6="Updating cli.py and global launcher..."
+    MSG_S1_RUN="[Step 1/6] Updating repositories and installing base dependencies..."
+    MSG_S1_SKIP="[Step 1/6] Skipping system package installation (already installed)."
+    MSG_S2_RUN="[Step 2/6] Checking Ollama service..."
+    MSG_S2_OK="✔ Ollama engine active."
+    MSG_S3_RUN="[Step 3/6] Checking / pulling model"
+    MSG_S3_OK="✔ Model ready:"
+    MSG_S4_RUN="[Step 4/6] Checking Python virtual environment and dependencies..."
+    MSG_S4_OK="✔ Virtual environment ready."
+    MSG_S5_RUN="[Step 5/6] Saving selected model to"
+    MSG_S5_OK="✔ Configuration updated with"
+    MSG_S6_RUN="[Step 6/6] Updating CLI source code (cli.py) and global launcher..."
+    MSG_S6_OK="✔ Execution scripts updated at"
     MSG_DONE="Choose the right pill, run conejo to start"
     SYS_PROMPT_DEF="You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English."
 else
@@ -78,12 +84,18 @@ else
     MSG_NICK_PROMPT="Elige tu nickname corto para el chat (máx. 10 caracteres): "
     MSG_NICK_ERR="⚠ Debe tener máximo 10 caracteres. Intenta de nuevo."
     MSG_NICK_OK="✔ Nickname configurado:"
-    MSG_STEP1="Verificando dependencias base..."
-    MSG_STEP2="Verificando servicio activo de Ollama..."
-    MSG_STEP3="Verificando / descargando el modelo"
-    MSG_STEP4="Verificando entorno virtual de Python y dependencias..."
-    MSG_STEP5="Guardando configuración en"
-    MSG_STEP6="Actualizando cli.py y lanzador global..."
+    MSG_S1_RUN="[Paso 1/6] Actualizando repositorios e instalando dependencias base..."
+    MSG_S1_SKIP="[Paso 1/6] ${MSG_S1_SKIP} # Omitiendo del sistema (ya instalados)."
+    MSG_S2_RUN="${MSG_S2_RUN}"
+    MSG_S2_OK="${MSG_S2_OK}"
+    MSG_S3_RUN="[Paso 3/6] Verificando / descargando el modelo"
+    MSG_S3_OK="✔ Modelo listo:"
+    MSG_S4_RUN="${MSG_S4_RUN}"
+    MSG_S4_OK="${MSG_S4_OK}"
+    MSG_S5_RUN="[Paso 5/6] Guardando modelo seleccionado en"
+    MSG_S5_OK="✔ Configuración actualizada con"
+    MSG_S6_RUN="${MSG_S6_RUN}"
+    MSG_S6_OK="✔ Scripts de ejecución actualizados en"
     MSG_DONE="Elige la pildora correcta, ejecuta el comando conejo para iniciar"
     SYS_PROMPT_DEF="Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 fi
@@ -126,7 +138,7 @@ done
 echo -e "${VERDE}${MSG_NICK_OK} ${NICK_ELEGIDO}${RESET}\n"
 
 if [ "$MODO_ACTUALIZACION" = false ]; then
-    echo -e "${AMARILLO}[Paso 1/6] Actualizando repositorios e instalando dependencias base (curl, python3-full, python3-venv, pip)...${RESET}"
+    echo -e "${AMARILLO}${MSG_S1_RUN} # [Paso 1/6] Actualizando repositorios e instalando dependencias base (curl, python3-full, python3-venv, pip)...${RESET}"
     sudo apt-get update -qq
     sudo apt-get install -y -qq curl python3 python3-full python3-venv python3-pip libportaudio2
     echo -e "${VERDE}✔ Dependencias del sistema listas.${RESET}\n"
@@ -139,10 +151,10 @@ if [ "$MODO_ACTUALIZACION" = false ]; then
     fi
 else
     if ! dpkg -s libportaudio2 &> /dev/null; then
-        echo -e "${AMARILLO}[Paso 1/6] Instalando libportaudio2 para notificaciones sonoras...${RESET}"
+        echo -e "${AMARILLO}${MSG_S1_RUN} # [Paso 1/6] Instalando libportaudio2 para notificaciones sonoras...${RESET}"
         sudo apt-get update -qq && sudo apt-get install -y -qq libportaudio2
     else
-        echo -e "${AMARILLO}[Paso 1/6] Omitiendo instalación de paquetes del sistema (ya instalados).${RESET}\n"
+        echo -e "${AMARILLO}${MSG_S1_RUN} # [Paso 1/6] ${MSG_S1_SKIP} # Omitiendo del sistema (ya instalados).${RESET}\n"
     fi
 fi
 
@@ -150,27 +162,27 @@ mkdir -p "$APP_DIR"
 rm -f "$APP_DIR/historial_sesiones.jsonl"
 [ "$REAL_USER" != "$USER" ] && chown -R "$REAL_USER:$REAL_USER" "$APP_DIR"
 
-echo -e "${AMARILLO}[Paso 2/6] Verificando servicio activo de Ollama...${RESET}"
+echo -e "${AMARILLO}${MSG_S2_RUN}${RESET}"
 if ! pgrep -x "ollama" > /dev/null; then
     nohup ollama serve > "$APP_DIR/ollama_serve.log" 2>&1 &
     sleep 3
 fi
-echo -e "${VERDE}✔ Motor Ollama activo.${RESET}\n"
+echo -e "${VERDE}${MSG_S2_OK}${RESET}\n"
 
-echo -e "${AMARILLO}[Paso 3/6] Verificando / descargando el modelo (${MODELO_ELEGIDO})...${RESET}"
+echo -e "${AMARILLO}${MSG_S3_RUN} (${MODELO_ELEGIDO})...${RESET}"
 ollama pull "$MODELO_ELEGIDO"
-echo -e "${VERDE}✔ Modelo ${MODELO_ELEGIDO} listo.${RESET}\n"
+echo -e "${VERDE}${MSG_S3_OK} ${MODELO_ELEGIDO}${RESET}\n"
 
-echo -e "${AMARILLO}[Paso 4/6] Verificando entorno virtual de Python y dependencias...${RESET}"
+echo -e "${AMARILLO}${MSG_S4_RUN}${RESET}"
 if [ ! -x "$APP_DIR/venv/bin/python3" ]; then
     sudo apt-get install -y -qq python3-full python3-venv >/dev/null 2>&1 || true
     python3 -m venv "$APP_DIR/venv"
 fi
 "$APP_DIR/venv/bin/pip" install --quiet --upgrade pip
 "$APP_DIR/venv/bin/pip" install --quiet requests rich prompt_toolkit numpy sounddevice
-echo -e "${VERDE}✔ Entorno virtual listo.${RESET}\n"
+echo -e "${VERDE}${MSG_S4_OK}${RESET}\n"
 
-echo -e "${AMARILLO}[Paso 5/6] Guardando modelo seleccionado en ${CONFIG_FILE}...${RESET}"
+echo -e "${AMARILLO}${MSG_S5_RUN} ${CONFIG_FILE}...${RESET}"
 "$APP_DIR/venv/bin/python3" -c '
 import json, os, sys
 cfg_path = sys.argv[1]
@@ -197,9 +209,9 @@ if os.path.isfile(cfg_path):
 with open(cfg_path, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2, ensure_ascii=False)
 ' "$CONFIG_FILE" "$MODELO_ELEGIDO" "$NICK_ELEGIDO"
-echo -e "${VERDE}✔ Configuración actualizada con ${MODELO_ELEGIDO}.${RESET}\n"
+echo -e "${VERDE}${MSG_S5_OK} ${MODELO_ELEGIDO}.${RESET}\n"
 
-echo -e "${AMARILLO}[Paso 6/6] Actualizando el código fuente del cliente y agente CLI (cli.py) y comando global...${RESET}"
+echo -e "${AMARILLO}${MSG_S6_RUN}${RESET}"
 cat << 'EOF_PY' > "$APP_DIR/cli.py"
 #!/usr/bin/env python3
 import sys
@@ -231,7 +243,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.17"
+VERSION = "2.8.18"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -1857,8 +1869,8 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
     lbl_sys = tr("menu_sys_label", lang_act)
     banner_text = Text.from_markup(
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
-        f"[bold cyan]Modelo:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
-        f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
+        f"[bold cyan]{'Model' if lang_act == 'en' else 'Modelo'}:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
+        f"[bold cyan]{'Agent' if lang_act == 'en' else 'Agente'}:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]{'Memory' if lang_act == 'en' else 'Memoria'}:[/bold cyan] {num_hechos}{bg_str}\n"
         f"[dim]{lbl_cmd}[/dim] [bold yellow]/lite[/bold yellow] | [bold yellow]/agente[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
         f"[dim]{lbl_sys}[/dim] [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | "

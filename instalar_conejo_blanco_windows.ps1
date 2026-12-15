@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.8.17"
+$CONEJO_VERSION = "2.8.18"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -45,18 +45,24 @@ if ($OpcionIdioma -eq "2") {
     $MsgPrev = "ℹ Previous installation detected in $AppDir. Updating scripts while keeping your venv and memory."
     $MsgModelTitle = "Select the default local LLM model for Conejo Blanco:"
     $MsgModel1 = "  1) gemma2:2b          (Ultra-light ~1.6 GB, very fast)"
-    $MsgModel2 = "  2) qwen2.5-coder:3b   (Code & terminal agent ~1.9 GB)"
+    $MsgModel2 = "  2) qwen2.5-coder:3b   (Specialized in code & terminal agent ~1.9 GB)"
     $MsgModelPrompt = "Choose [1/2] (default 1)"
     $MsgModelOk = "✔ Selected model:"
     $MsgNickPrompt = "Enter a short chat nickname (max. 10 chars)"
     $MsgNickErr = "⚠ Must be at most 10 characters. Try again."
     $MsgNickOk = "✔ Nickname set:"
-    $MsgStep1 = "[Step 1/6] Checking Python 3 and Ollama..."
-    $MsgStep2 = "[Step 2/6] Checking Ollama service..."
-    $MsgStep3 = "[Step 3/6] Pulling model"
-    $MsgStep4 = "[Step 4/6] Setting up Python virtual environment..."
-    $MsgStep5 = "[Step 5/6] Saving configuration to $ConfigFile..."
-    $MsgStep6 = "[Step 6/6] Updating cli.py and global launcher..."
+    $MsgS1Run = "[Step 1/6] Checking Python 3 and Ollama..."
+    $MsgS1Skip = "[Step 1/6] Skipping winget package installation (already installed)."
+    $MsgS2Run = "[Step 2/6] Checking Ollama service..."
+    $MsgS2Ok = "✔ Ollama engine active."
+    $MsgS3Run = "[Step 3/6] Checking / pulling model"
+    $MsgS3Ok = "✔ Model ready:"
+    $MsgS4Run = "[Step 4/6] Checking Python virtual environment and dependencies..."
+    $MsgS4Ok = "✔ Virtual environment ready."
+    $MsgS5Run = "[Step 5/6] Saving selected model to $ConfigFile..."
+    $MsgS5Ok = "✔ Configuration updated with"
+    $MsgS6Run = "[Step 6/6] Updating CLI source code (cli.py) and global launcher..."
+    $MsgS6Ok = "✔ Execution scripts updated."
     $MsgDone = "Choose the right pill, run conejo to start"
     $SysPromptDef = "You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English."
 } else {
@@ -70,12 +76,18 @@ if ($OpcionIdioma -eq "2") {
     $MsgNickPrompt = "Elige tu nickname corto para el chat (máx. 10 caracteres)"
     $MsgNickErr = "⚠ Debe tener máximo 10 caracteres. Intenta de nuevo."
     $MsgNickOk = "✔ Nickname configurado:"
-    $MsgStep1 = "[Paso 1/6] Verificando instalación de Python 3 y Ollama..."
-    $MsgStep2 = "[Paso 2/6] Verificando servicio activo de Ollama..."
-    $MsgStep3 = "[Paso 3/6] Verificando / descargando el modelo"
-    $MsgStep4 = "[Paso 4/6] Verificando entorno virtual de Python y dependencias..."
-    $MsgStep5 = "[Paso 5/6] Guardando modelo seleccionado en $ConfigFile..."
-    $MsgStep6 = "[Paso 6/6] Actualizando el código fuente del cliente y agente CLI (cli.py) y lanzador global..."
+    $MsgS1Run = $MsgS1Run
+    $MsgS1Skip = $MsgS1Skip
+    $MsgS2Run = $MsgS2Run
+    $MsgS2Ok = $MsgS2Ok
+    $MsgS3Run = "[Paso 3/6] Verificando / descargando el modelo"
+    $MsgS3Ok = "✔ Modelo listo:"
+    $MsgS4Run = $MsgS4Run
+    $MsgS4Ok = $MsgS4Ok
+    $MsgS5Run = $MsgS5Run
+    $MsgS5Ok = "✔ Configuración actualizada con"
+    $MsgS6Run = $MsgS6Run
+    $MsgS6Ok = $MsgS6Ok
     $MsgDone = "Elige la pildora correcta, ejecuta el comando conejo para iniciar"
     $SysPromptDef = "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 }
@@ -127,7 +139,7 @@ Write-Host "$MsgNickOk $NickElegido" -ForegroundColor Green
 Write-Host ""
 
 if (-not $ModoActualizacion) {
-    Write-Host "[Paso 1/6] Verificando instalación de Python 3 y Ollama..." -ForegroundColor Yellow
+    Write-Host $MsgS1Run -ForegroundColor Yellow
     if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
         Write-Host "Instalando Python 3.12 mediante winget..."
         winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
@@ -141,39 +153,39 @@ if (-not $ModoActualizacion) {
     Write-Host "✔ Dependencias base listas." -ForegroundColor Green
     Write-Host ""
 } else {
-    Write-Host "[Paso 1/6] Omitiendo instalación de paquetes winget (ya instalados)." -ForegroundColor Yellow
+    Write-Host $MsgS1Skip -ForegroundColor Yellow
     Write-Host ""
 }
 
 if (-not (Test-Path $AppDir)) { New-Item -ItemType Directory -Path $AppDir | Out-Null }
 Remove-Item -Path (Join-Path $AppDir "historial_sesiones.jsonl") -ErrorAction SilentlyContinue
 
-Write-Host "[Paso 2/6] Verificando servicio activo de Ollama..." -ForegroundColor Yellow
+Write-Host $MsgS2Run -ForegroundColor Yellow
 if (-not (Get-Process -Name "ollama*" -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
     Start-Sleep -Seconds 4
 }
-Write-Host "✔ Motor Ollama activo." -ForegroundColor Green
+Write-Host $MsgS2Ok -ForegroundColor Green
 Write-Host ""
 
-Write-Host "[Paso 3/6] Verificando / descargando el modelo ($ModeloElegido)..." -ForegroundColor Yellow
+Write-Host "$MsgS3Run ($ModeloElegido)..." -ForegroundColor Yellow
 ollama pull $ModeloElegido
-Write-Host "✔ Modelo $ModeloElegido listo." -ForegroundColor Green
+Write-Host "$MsgS3Ok $ModeloElegido" -ForegroundColor Green
 Write-Host ""
 
-Write-Host "[Paso 4/6] Verificando entorno virtual de Python y dependencias..." -ForegroundColor Yellow
+Write-Host $MsgS4Run -ForegroundColor Yellow
 if (-not (Test-Path $PythonVenv)) { python -m venv $VenvDir }
 & $PipVenv install --quiet --upgrade pip
 & $PipVenv install --quiet requests rich prompt_toolkit numpy sounddevice
-Write-Host "✔ Entorno virtual listo." -ForegroundColor Green
+Write-Host $MsgS4Ok -ForegroundColor Green
 Write-Host ""
 
-Write-Host "[Paso 5/6] Guardando modelo seleccionado en $ConfigFile..." -ForegroundColor Yellow
+Write-Host $MsgS5Run -ForegroundColor Yellow
 & $PythonVenv -c "import json, os, sys; cfg=sys.argv[1]; mod=sys.argv[2]; nick=sys.argv[3][:10]; lang=sys.argv[4] if len(sys.argv)>4 else 'es'; sp=sys.argv[5] if len(sys.argv)>5 else 'Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español.'; d={'language':lang,'nickname':nick,'default_model':mod,'temperature':0.3,'system_prompt':sp}; d.update(json.load(open(cfg,'r',encoding='utf-8-sig'))) if os.path.isfile(cfg) else None; d['default_model']=mod; d['nickname']=nick; d['language']=lang; d['system_prompt']=sp; json.dump(d,open(cfg,'w',encoding='utf-8'),indent=2,ensure_ascii=False)" "$ConfigFile" "$ModeloElegido" "$NickElegido" "$IdiomaElegido" "$SysPromptDef"
-Write-Host "✔ Configuración actualizada con $ModeloElegido." -ForegroundColor Green
+Write-Host "$MsgS5Ok $ModeloElegido." -ForegroundColor Green
 Write-Host ""
 
-Write-Host "[Paso 6/6] Actualizando el código fuente del cliente y agente CLI (cli.py) y lanzador global..." -ForegroundColor Yellow
+Write-Host $MsgS6Run -ForegroundColor Yellow
 $PythonCode = @'
 #!/usr/bin/env python3
 import sys
@@ -205,7 +217,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.17"
+VERSION = "2.8.18"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -1831,8 +1843,8 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
     lbl_sys = tr("menu_sys_label", lang_act)
     banner_text = Text.from_markup(
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
-        f"[bold cyan]Modelo:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
-        f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
+        f"[bold cyan]{'Model' if lang_act == 'en' else 'Modelo'}:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
+        f"[bold cyan]{'Agent' if lang_act == 'en' else 'Agente'}:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]{'Memory' if lang_act == 'en' else 'Memoria'}:[/bold cyan] {num_hechos}{bg_str}\n"
         f"[dim]{lbl_cmd}[/dim] [bold yellow]/lite[/bold yellow] | [bold yellow]/agente[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
         f"[dim]{lbl_sys}[/dim] [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | "
