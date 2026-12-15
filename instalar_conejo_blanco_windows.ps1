@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$CONEJO_VERSION = "2.8.16"
+$CONEJO_VERSION = "2.8.17"
 
 $AppDir = Join-Path $env:USERPROFILE ".conejo_blanco"
 $VenvDir = Join-Path $AppDir "venv"
@@ -36,14 +36,59 @@ Write-Host ""
 Write-Host "=== INSTALADOR / ACTUALIZADOR DE CONEJO BLANCO v$CONEJO_VERSION (WINDOWS 10 / 11) ===" -ForegroundColor Cyan
 Write-Host ""
 
+Write-Host "Select language / Selecciona el idioma:" -ForegroundColor Yellow
+Write-Host "  1) Español" -ForegroundColor Cyan
+Write-Host "  2) English" -ForegroundColor Cyan
+$OpcionIdioma = Read-Host "Choose [1/2] (default 1)"
+if ($OpcionIdioma -eq "2") {
+    $IdiomaElegido = "en"
+    $MsgPrev = "ℹ Previous installation detected in $AppDir. Updating scripts while keeping your venv and memory."
+    $MsgModelTitle = "Select the default local LLM model for Conejo Blanco:"
+    $MsgModel1 = "  1) gemma2:2b          (Ultra-light ~1.6 GB, very fast)"
+    $MsgModel2 = "  2) qwen2.5-coder:3b   (Code & terminal agent ~1.9 GB)"
+    $MsgModelPrompt = "Choose [1/2] (default 1)"
+    $MsgModelOk = "✔ Selected model:"
+    $MsgNickPrompt = "Enter a short chat nickname (max. 10 chars)"
+    $MsgNickErr = "⚠ Must be at most 10 characters. Try again."
+    $MsgNickOk = "✔ Nickname set:"
+    $MsgStep1 = "[Step 1/6] Checking Python 3 and Ollama..."
+    $MsgStep2 = "[Step 2/6] Checking Ollama service..."
+    $MsgStep3 = "[Step 3/6] Pulling model"
+    $MsgStep4 = "[Step 4/6] Setting up Python virtual environment..."
+    $MsgStep5 = "[Step 5/6] Saving configuration to $ConfigFile..."
+    $MsgStep6 = "[Step 6/6] Updating cli.py and global launcher..."
+    $MsgDone = "Choose the right pill, run conejo to start"
+    $SysPromptDef = "You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English."
+} else {
+    $IdiomaElegido = "es"
+    $MsgPrev = "ℹ Instalación previa detectada en $AppDir. Se actualizarán los scripts manteniendo tu entorno y memoria."
+    $MsgModelTitle = "Selecciona el modelo de IA local predeterminado para Conejo Blanco:"
+    $MsgModel1 = "  1) gemma2:2b          (Ultraligero ~1.6 GB, muy rápido)"
+    $MsgModel2 = "  2) qwen2.5-coder:3b   (Especializado en código y agente terminal ~1.9 GB)"
+    $MsgModelPrompt = "Elige una opción [1/2] (por defecto 1)"
+    $MsgModelOk = "✔ Modelo seleccionado:"
+    $MsgNickPrompt = "Elige tu nickname corto para el chat (máx. 10 caracteres)"
+    $MsgNickErr = "⚠ Debe tener máximo 10 caracteres. Intenta de nuevo."
+    $MsgNickOk = "✔ Nickname configurado:"
+    $MsgStep1 = "[Paso 1/6] Verificando instalación de Python 3 y Ollama..."
+    $MsgStep2 = "[Paso 2/6] Verificando servicio activo de Ollama..."
+    $MsgStep3 = "[Paso 3/6] Verificando / descargando el modelo"
+    $MsgStep4 = "[Paso 4/6] Verificando entorno virtual de Python y dependencias..."
+    $MsgStep5 = "[Paso 5/6] Guardando modelo seleccionado en $ConfigFile..."
+    $MsgStep6 = "[Paso 6/6] Actualizando el código fuente del cliente y agente CLI (cli.py) y lanzador global..."
+    $MsgDone = "Elige la pildora correcta, ejecuta el comando conejo para iniciar"
+    $SysPromptDef = "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
+}
+Write-Host ""
+
 $ModoActualizacion = $false
 if ((Test-Path $CliPyPath) -and (Test-Path $PythonVenv) -and (Get-Command ollama -ErrorAction SilentlyContinue)) {
     $ModoActualizacion = $true
-    Write-Host "ℹ Instalación previa detectada en $AppDir. Se actualizarán los scripts manteniendo tu entorno y memoria." -ForegroundColor Green
+    Write-Host $MsgPrev -ForegroundColor Green
     Write-Host ""
 }
 
-Write-Host "Selecciona el modelo de IA local predeterminado para Conejo Blanco:" -ForegroundColor Yellow
+Write-Host $MsgModelTitle -ForegroundColor Yellow
 Write-Host "  1) gemma2:2b          (Ultraligero ~1.6 GB, muy rápido)" -ForegroundColor Cyan
 Write-Host "  2) qwen2.5-coder:3b   (Especializado en código y agente terminal ~1.9 GB)" -ForegroundColor Cyan
 $OpcionModelo = Read-Host "Elige una opción [1/2] (por defecto 1)"
@@ -66,7 +111,7 @@ if (Test-Path $ConfigFile) {
     } catch {}
 }
 while ($true) {
-    $NickInput = Read-Host "Elige tu nickname corto para el chat (máx. 10 caracteres)"
+    $NickInput = Read-Host $MsgNickPrompt
     $NickInput = ($NickInput -replace '\s+', '')
     if ([string]::IsNullOrWhiteSpace($NickInput)) {
         $NickElegido = if ($env:USERNAME) { $env:USERNAME.Substring(0, [Math]::Min(10, $env:USERNAME.Length)) } else { "Usuario" }
@@ -76,9 +121,9 @@ while ($true) {
         $NickElegido = $NickInput
         break
     }
-    Write-Host "⚠ Debe tener máximo 10 caracteres. Intenta de nuevo." -ForegroundColor Yellow
+    Write-Host $MsgNickErr -ForegroundColor Yellow
 }
-Write-Host "✔ Nickname configurado: $NickElegido" -ForegroundColor Green
+Write-Host "$MsgNickOk $NickElegido" -ForegroundColor Green
 Write-Host ""
 
 if (-not $ModoActualizacion) {
@@ -124,7 +169,7 @@ Write-Host "✔ Entorno virtual listo." -ForegroundColor Green
 Write-Host ""
 
 Write-Host "[Paso 5/6] Guardando modelo seleccionado en $ConfigFile..." -ForegroundColor Yellow
-& $PythonVenv -c "import json, os, sys; cfg=sys.argv[1]; mod=sys.argv[2]; nick=sys.argv[3][:10]; d={'nickname':nick,'default_model':mod,'temperature':0.3,'system_prompt':'Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español.'}; d.update(json.load(open(cfg,'r',encoding='utf-8-sig'))) if os.path.isfile(cfg) else None; d['default_model']=mod; d['nickname']=nick; json.dump(d,open(cfg,'w',encoding='utf-8'),indent=2,ensure_ascii=False)" "$ConfigFile" "$ModeloElegido" "$NickElegido"
+& $PythonVenv -c "import json, os, sys; cfg=sys.argv[1]; mod=sys.argv[2]; nick=sys.argv[3][:10]; lang=sys.argv[4] if len(sys.argv)>4 else 'es'; sp=sys.argv[5] if len(sys.argv)>5 else 'Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español.'; d={'language':lang,'nickname':nick,'default_model':mod,'temperature':0.3,'system_prompt':sp}; d.update(json.load(open(cfg,'r',encoding='utf-8-sig'))) if os.path.isfile(cfg) else None; d['default_model']=mod; d['nickname']=nick; d['language']=lang; d['system_prompt']=sp; json.dump(d,open(cfg,'w',encoding='utf-8'),indent=2,ensure_ascii=False)" "$ConfigFile" "$ModeloElegido" "$NickElegido" "$IdiomaElegido" "$SysPromptDef"
 Write-Host "✔ Configuración actualizada con $ModeloElegido." -ForegroundColor Green
 Write-Host ""
 
@@ -160,7 +205,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.16"
+VERSION = "2.8.17"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -182,11 +227,52 @@ OLLAMA_LOG = os.path.join(APP_DIR, "ollama_serve.log")
 TIMEOUT_MAXIMO_SEGUNDOS = 300  # 5 minutos máximo (countdown 05:00 -> 00:00)
 
 DEFAULT_CONFIG = {
+    "language": "es",
     "nickname": "Traker",
     "default_model": "gemma2:2b",
     "temperature": 0.3,
     "system_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 }
+
+TEXTOS_UI = {
+    "es": {
+        "sys_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español.",
+        "lite_chat": "Responde directo y conciso en español.",
+        "agent_plan_title": "📋 Plan de Acción del Agente",
+        "agent_step1": "Ahora ejecuta el Paso 1 respondiendo ÚNICAMENTE con <EJECUTAR>comando</EJECUTAR>.",
+        "agent_loop_warn": "ADVERTENCIA ANTI-BUCLE: El comando `{cmd}` YA fue ejecutado anteriormente y ya tienes su resultado arriba. ESTÁ PROHIBIDO volver a ejecutarlo. Usa un comando DIFERENTE para avanzar o entrega la respuesta final en texto.",
+        "agent_loop_stop": "SISTEMA: Ejecución detenida porque intentaste repetir `{cmd}` múltiples veces. Explica al usuario qué lograste hasta ahora y qué problema impidió continuar.",
+        "agent_err_stop": "SALIDA DEL SISTEMA tras ejecutar `{cmd}`:\n{out}\n\nSISTEMA: Se detuvo la ejecución automática tras 3 errores consecutivos. Resume claramente el error ocurrido y sugiere la solución al usuario sin emitir más etiquetas <EJECUTAR>.",
+        "agent_ok_next": "SALIDA DEL SISTEMA tras ejecutar `{cmd}`:\n{out}\n\nAnaliza este resultado respecto al plan. Si hubo un error, corrígelo con un comando NUEVO. Si falta el siguiente paso del plan, emite <EJECUTAR>nuevo_comando</EJECUTAR>. Si todos los pasos del plan ya terminaron con éxito, entrega el resumen final en texto normal.",
+        "agent_rejected": "Comando `{cmd}` rechazado por el usuario por precaución. No vuelvas a pedirlo; busca una alternativa segura o detente.",
+        "menu_cmd_label": "Comandos (Tab):",
+        "menu_sys_label": "Sistema:        ",
+    },
+    "en": {
+        "sys_prompt": "You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English.",
+        "lite_chat": "Reply directly and concisely in English.",
+        "agent_plan_title": "📋 Agent Action Plan",
+        "agent_step1": "Now execute Step 1 by replying ONLY with <EJECUTAR>command</EJECUTAR>.",
+        "agent_loop_warn": "ANTI-LOOP WARNING: Command `{cmd}` was ALREADY executed and its result is above. Re-running it is FORBIDDEN. Use a DIFFERENT command or provide the final answer.",
+        "agent_loop_stop": "SYSTEM: Execution stopped because you tried to repeat `{cmd}` multiple times. Explain what was achieved and what blocked progress.",
+        "agent_err_stop": "SYSTEM OUTPUT after running `{cmd}`:\n{out}\n\nSYSTEM: Auto-execution stopped after 3 consecutive errors. Summarize the error and suggest a fix without <EJECUTAR> tags.",
+        "agent_ok_next": "SYSTEM OUTPUT after running `{cmd}`:\n{out}\n\nAnalyze this result against the plan. If there was an error, fix it with a NEW command. If another step is needed, emit <EJECUTAR>new_command</EJECUTAR>. Otherwise give the final summary.",
+        "agent_rejected": "Command `{cmd}` was rejected by the user for safety. Do not ask for it again; find a safe alternative or stop.",
+        "menu_cmd_label": "Commands (Tab):",
+        "menu_sys_label": "System:        ",
+    },
+}
+
+def obtener_idioma(config=None):
+    cfg = config if isinstance(config, dict) else cargar_configuracion()
+    lang = str(cfg.get("language") or "es").strip().lower()
+    return "en" if lang.startswith("en") else "es"
+
+def tr(key, lang=None, **kwargs):
+    code = lang if lang in TEXTOS_UI else obtener_idioma()
+    tpl = TEXTOS_UI[code].get(key, TEXTOS_UI["es"].get(key, key))
+    return tpl.format(**kwargs) if kwargs else tpl
+
 
 MODELOS_SUGERIDOS = {
     "gemma2:2b": "Google Gemma 2 (2B) - Ultraligero ~1.6 GB",
@@ -1525,7 +1611,7 @@ def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nom
 
     if modo_lite:
         if not modo_agente:
-            return f"Responde directo y conciso en español.{bloque_skill}"
+            return f"{tr('lite_chat')}{bloque_skill}"
         return f"{INSTRUCCIONES_AGENTE_LITE.format(os_name=detectar_so(), cwd=os.getcwd())}{bloque_skill}"
 
     hechos = cargar_memoria_largo_plazo()
@@ -1740,14 +1826,17 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
     activos_bg = sum(1 for p in PROCESOS_BG.values() if p["estado"] == "ejecutando")
     bg_str = f" | [bold yellow]BG:[/bold yellow] {activos_bg}" if activos_bg > 0 else ""
 
+    lang_act = obtener_idioma()
+    lbl_cmd = tr("menu_cmd_label", lang_act)
+    lbl_sys = tr("menu_sys_label", lang_act)
     banner_text = Text.from_markup(
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
         f"[bold cyan]Modelo:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
         f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
-        f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
+        f"[dim]{lbl_cmd}[/dim] [bold yellow]/lite[/bold yellow] | [bold yellow]/agente[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
-        f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
-        f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
+        f"[dim]{lbl_sys}[/dim] [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | "
+        f"[bold yellow]/modelos[/bold yellow] | [bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
     version_nueva = comprobar_actualizacion_inicio()
@@ -2052,7 +2141,7 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
             if plan_texto:
                 console.print(Panel(
                     Markdown(plan_texto),
-                    title="📋 Plan de Acción del Agente",
+                    title=tr("agent_plan_title"),
                     border_style="cyan",
                     expand=False
                 ))
@@ -2094,7 +2183,7 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
             if plan_mostrado and iteracion == 1:
                 mensajes.append({
                     "role": "user",
-                    "content": "Ahora ejecuta el Paso 1 respondiendo ÚNICAMENTE con <EJECUTAR>comando</EJECUTAR>."
+                    "content": tr("agent_step1")
                 })
                 continue
             console.print()
@@ -2629,5 +2718,5 @@ Write-Host "✔ Scripts de ejecución actualizados correctamente." -ForegroundCo
 Write-Host ""
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "Elige la pildora correcta, ejecuta el comando conejo para iniciar" -ForegroundColor Green
+Write-Host "$MsgDone" -ForegroundColor Green
 Write-Host "========================================================================" -ForegroundColor Cyan

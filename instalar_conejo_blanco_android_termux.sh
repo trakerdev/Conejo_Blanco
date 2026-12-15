@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-CONEJO_VERSION="2.8.16"
+CONEJO_VERSION="2.8.17"
 
 VERDE='\033[0;32m'
 CIAN='\033[0;36m'
@@ -39,13 +39,60 @@ echo -e "${RESET}"
 
 echo -e "${CIAN}${NEGRITA}=== INSTALADOR / ACTUALIZADOR DE CONEJO BLANCO v${CONEJO_VERSION} (ANDROID / TERMUX) ===${RESET}\n"
 
+echo -e "${AMARILLO}Select language / Selecciona el idioma:${RESET}"
+echo -e "  ${CIAN}1)${RESET} Español"
+echo -e "  ${CIAN}2)${RESET} English"
+read -rp "Choose [1/2] (default 1): " OPCION_IDIOMA
+case "$OPCION_IDIOMA" in
+    2) IDIOMA_ELEGIDO="en" ;;
+    *) IDIOMA_ELEGIDO="es" ;;
+esac
+if [ "$IDIOMA_ELEGIDO" = "en" ]; then
+    MSG_PREV="ℹ Previous installation detected in ${APP_DIR}. Updating scripts while keeping your venv and memory."
+    MSG_MODEL_TITLE="Select the default local LLM model for Conejo Blanco:"
+    MSG_MODEL_1="gemma2:2b          (Ultra-light ~1.6 GB, fast)"
+    MSG_MODEL_2="qwen2.5-coder:3b   (Code & terminal agent ~1.9 GB)"
+    MSG_MODEL_PROMPT="Choose [1/2] (default 1): "
+    MSG_MODEL_OK="✔ Selected model:"
+    MSG_NICK_PROMPT="Enter a short chat nickname (max. 10 chars): "
+    MSG_NICK_ERR="⚠ Must be at most 10 characters. Try again."
+    MSG_NICK_OK="✔ Nickname set:"
+    MSG_STEP1="Checking system dependencies..."
+    MSG_STEP2="Checking Ollama service..."
+    MSG_STEP3="Pulling model"
+    MSG_STEP4="Setting up Python virtual environment..."
+    MSG_STEP5="Saving configuration to"
+    MSG_STEP6="Updating cli.py and global launcher..."
+    MSG_DONE="Choose the right pill, run conejo to start"
+    SYS_PROMPT_DEF="You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English."
+else
+    MSG_PREV="ℹ Instalación previa detectada en ${APP_DIR}. Se actualizarán los scripts manteniendo tu entorno y memoria."
+    MSG_MODEL_TITLE="Selecciona el modelo de IA local predeterminado para Conejo Blanco:"
+    MSG_MODEL_1="gemma2:2b          (Ultraligero ~1.6 GB, muy rápido)"
+    MSG_MODEL_2="qwen2.5-coder:3b   (Especializado en código y agente terminal ~1.9 GB)"
+    MSG_MODEL_PROMPT="Elige una opción [1/2] (por defecto 1): "
+    MSG_MODEL_OK="✔ Modelo seleccionado:"
+    MSG_NICK_PROMPT="Elige tu nickname corto para el chat (máx. 10 caracteres): "
+    MSG_NICK_ERR="⚠ Debe tener máximo 10 caracteres. Intenta de nuevo."
+    MSG_NICK_OK="✔ Nickname configurado:"
+    MSG_STEP1="Verificando dependencias base..."
+    MSG_STEP2="Verificando servicio activo de Ollama..."
+    MSG_STEP3="Verificando / descargando el modelo"
+    MSG_STEP4="Verificando entorno virtual de Python y dependencias..."
+    MSG_STEP5="Guardando configuración en"
+    MSG_STEP6="Actualizando cli.py y lanzador global..."
+    MSG_DONE="Elige la pildora correcta, ejecuta el comando conejo para iniciar"
+    SYS_PROMPT_DEF="Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
+fi
+echo ""
+
 MODO_ACTUALIZACION=false
 if [ -f "$APP_DIR/cli.py" ] && [ -x "$APP_DIR/venv/bin/python" ] && command -v ollama &> /dev/null; then
     MODO_ACTUALIZACION=true
-    echo -e "${VERDE}ℹ Instalación previa detectada en ${APP_DIR}. Se actualizarán los scripts manteniendo tu entorno y memoria.${RESET}\n"
+    echo -e "${VERDE}${MSG_PREV}${RESET}\n"
 fi
 
-echo -e "${AMARILLO}Selecciona el modelo de IA local predeterminado para Conejo Blanco:${RESET}"
+echo -e "${AMARILLO}${MSG_MODEL_TITLE}${RESET}"
 echo -e "  ${CIAN}1)${RESET} gemma2:2b          (Ultraligero ~1.6 GB, recomendado para 6-8 GB RAM en móvil)"
 echo -e "  ${CIAN}2)${RESET} qwen2.5-coder:3b   (Especializado en código y agente terminal ~1.9 GB, recomendado para 8+ GB RAM)"
 read -rp "Elige una opción [1/2] (por defecto 1): " OPCION_MODELO
@@ -64,16 +111,16 @@ if [ -f "$CONFIG_FILE" ]; then
 fi
 [ -z "$NICK_ACTUAL" ] && NICK_ACTUAL="Traker"
 while true; do
-    read -rp "Elige tu nickname corto para el chat (máx. 10 caracteres): " NICK_INPUT
+    read -rp "$MSG_NICK_PROMPT" NICK_INPUT
     NICK_INPUT=$(printf "%s" "$NICK_INPUT" | tr -d '[:space:]')
     [ -z "$NICK_INPUT" ] && NICK_ELEGIDO="${USER:-Usuario}" && break
     if [ "${#NICK_INPUT}" -le 10 ]; then
         NICK_ELEGIDO="$NICK_INPUT"
         break
     fi
-    echo -e "${AMARILLO}⚠ Debe tener máximo 10 caracteres. Intenta de nuevo.${RESET}"
+    echo -e "${AMARILLO}${MSG_NICK_ERR}${RESET}"
 done
-echo -e "${VERDE}✔ Nickname configurado: ${NICK_ELEGIDO}${RESET}\n"
+echo -e "${VERDE}${MSG_NICK_OK} ${NICK_ELEGIDO}${RESET}\n"
 
 if [ "$MODO_ACTUALIZACION" = false ]; then
     echo -e "${AMARILLO}[Paso 1/6] Actualizando repositorios e instalando paquetes nativos (python, ollama, curl)...${RESET}"
@@ -116,7 +163,8 @@ data = {
     "nickname": nick,
     "default_model": modelo,
     "temperature": 0.3,
-    "system_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
+    "language": sys.argv[4] if len(sys.argv) > 4 else "es",
+    "system_prompt": sys.argv[5] if len(sys.argv) > 5 else "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 }
 if os.path.isfile(cfg_path):
     try:
@@ -124,6 +172,8 @@ if os.path.isfile(cfg_path):
             existente = json.load(f)
         existente["default_model"] = modelo
         existente["nickname"] = nick
+        if len(sys.argv) > 4: existente["language"] = sys.argv[4]
+        if len(sys.argv) > 5: existente["system_prompt"] = sys.argv[5]
         data = existente
     except Exception:
         pass
@@ -164,7 +214,7 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "2.8.16"
+VERSION = "2.8.17"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/TrakerDev/conejo_blanco/main"
 
 OLLAMA_BASE = "http://localhost:11434"
@@ -186,11 +236,52 @@ OLLAMA_LOG = os.path.join(APP_DIR, "ollama_serve.log")
 TIMEOUT_MAXIMO_SEGUNDOS = 300  # 5 minutos máximo (countdown 05:00 -> 00:00)
 
 DEFAULT_CONFIG = {
+    "language": "es",
     "nickname": "Traker",
     "default_model": "gemma2:2b",
     "temperature": 0.3,
     "system_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español."
 }
+
+TEXTOS_UI = {
+    "es": {
+        "sys_prompt": "Eres un asistente técnico y agente de terminal directo, preciso y útil que responde en español.",
+        "lite_chat": "Responde directo y conciso en español.",
+        "agent_plan_title": "📋 Plan de Acción del Agente",
+        "agent_step1": "Ahora ejecuta el Paso 1 respondiendo ÚNICAMENTE con <EJECUTAR>comando</EJECUTAR>.",
+        "agent_loop_warn": "ADVERTENCIA ANTI-BUCLE: El comando `{cmd}` YA fue ejecutado anteriormente y ya tienes su resultado arriba. ESTÁ PROHIBIDO volver a ejecutarlo. Usa un comando DIFERENTE para avanzar o entrega la respuesta final en texto.",
+        "agent_loop_stop": "SISTEMA: Ejecución detenida porque intentaste repetir `{cmd}` múltiples veces. Explica al usuario qué lograste hasta ahora y qué problema impidió continuar.",
+        "agent_err_stop": "SALIDA DEL SISTEMA tras ejecutar `{cmd}`:\n{out}\n\nSISTEMA: Se detuvo la ejecución automática tras 3 errores consecutivos. Resume claramente el error ocurrido y sugiere la solución al usuario sin emitir más etiquetas <EJECUTAR>.",
+        "agent_ok_next": "SALIDA DEL SISTEMA tras ejecutar `{cmd}`:\n{out}\n\nAnaliza este resultado respecto al plan. Si hubo un error, corrígelo con un comando NUEVO. Si falta el siguiente paso del plan, emite <EJECUTAR>nuevo_comando</EJECUTAR>. Si todos los pasos del plan ya terminaron con éxito, entrega el resumen final en texto normal.",
+        "agent_rejected": "Comando `{cmd}` rechazado por el usuario por precaución. No vuelvas a pedirlo; busca una alternativa segura o detente.",
+        "menu_cmd_label": "Comandos (Tab):",
+        "menu_sys_label": "Sistema:        ",
+    },
+    "en": {
+        "sys_prompt": "You are a direct, accurate, and helpful technical assistant and terminal agent that replies in English.",
+        "lite_chat": "Reply directly and concisely in English.",
+        "agent_plan_title": "📋 Agent Action Plan",
+        "agent_step1": "Now execute Step 1 by replying ONLY with <EJECUTAR>command</EJECUTAR>.",
+        "agent_loop_warn": "ANTI-LOOP WARNING: Command `{cmd}` was ALREADY executed and its result is above. Re-running it is FORBIDDEN. Use a DIFFERENT command or provide the final answer.",
+        "agent_loop_stop": "SYSTEM: Execution stopped because you tried to repeat `{cmd}` multiple times. Explain what was achieved and what blocked progress.",
+        "agent_err_stop": "SYSTEM OUTPUT after running `{cmd}`:\n{out}\n\nSYSTEM: Auto-execution stopped after 3 consecutive errors. Summarize the error and suggest a fix without <EJECUTAR> tags.",
+        "agent_ok_next": "SYSTEM OUTPUT after running `{cmd}`:\n{out}\n\nAnalyze this result against the plan. If there was an error, fix it with a NEW command. If another step is needed, emit <EJECUTAR>new_command</EJECUTAR>. Otherwise give the final summary.",
+        "agent_rejected": "Command `{cmd}` was rejected by the user for safety. Do not ask for it again; find a safe alternative or stop.",
+        "menu_cmd_label": "Commands (Tab):",
+        "menu_sys_label": "System:        ",
+    },
+}
+
+def obtener_idioma(config=None):
+    cfg = config if isinstance(config, dict) else cargar_configuracion()
+    lang = str(cfg.get("language") or "es").strip().lower()
+    return "en" if lang.startswith("en") else "es"
+
+def tr(key, lang=None, **kwargs):
+    code = lang if lang in TEXTOS_UI else obtener_idioma()
+    tpl = TEXTOS_UI[code].get(key, TEXTOS_UI["es"].get(key, key))
+    return tpl.format(**kwargs) if kwargs else tpl
+
 
 MODELOS_SUGERIDOS = {
     "gemma2:2b": "Google Gemma 2 (2B) - Ultraligero ~1.6 GB",
@@ -1529,7 +1620,7 @@ def construir_system_prompt(base_prompt, modo_agente, modo_lite=False, skill_nom
 
     if modo_lite:
         if not modo_agente:
-            return f"Responde directo y conciso en español.{bloque_skill}"
+            return f"{tr('lite_chat')}{bloque_skill}"
         return f"{INSTRUCCIONES_AGENTE_LITE.format(os_name=detectar_so(), cwd=os.getcwd())}{bloque_skill}"
 
     hechos = cargar_memoria_largo_plazo()
@@ -1744,14 +1835,17 @@ def mostrar_banner(modelo_actual, temperatura, modo_agente, auto_ejecutar, modo_
     activos_bg = sum(1 for p in PROCESOS_BG.values() if p["estado"] == "ejecutando")
     bg_str = f" | [bold yellow]BG:[/bold yellow] {activos_bg}" if activos_bg > 0 else ""
 
+    lang_act = obtener_idioma()
+    lbl_cmd = tr("menu_cmd_label", lang_act)
+    lbl_sys = tr("menu_sys_label", lang_act)
     banner_text = Text.from_markup(
         f"[bold bright_white]{ASCII_ART}[/bold bright_white]  [dim]v{VERSION}[/dim]\n\n"
         f"[bold cyan]Modelo:[/bold cyan] {modelo_actual} | [bold cyan]Temp:[/bold cyan] {temperatura} | "
         f"[bold cyan]Agente:[/bold cyan] {estado_agente} ({estado_auto}){estado_lite}{estado_skill} | [bold cyan]Memoria:[/bold cyan] {num_hechos}{bg_str}\n"
-        f"[dim]Comandos (Tab):[/dim] [bold yellow]/agente[/bold yellow] | [bold yellow]/lite[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
+        f"[dim]{lbl_cmd}[/dim] [bold yellow]/lite[/bold yellow] | [bold yellow]/agente[/bold yellow] | [bold yellow]/auto[/bold yellow] | "
         f"[bold yellow]/skills[/bold yellow] | [bold yellow]/tareas[/bold yellow] | [bold yellow]/historial[/bold yellow] | [bold yellow]/procesos[/bold yellow]\n"
-        f"[dim]Sistema:[/dim]         [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | [bold yellow]/modelos[/bold yellow] | [bold yellow]/modelo[/bold yellow] | "
-        f"[bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
+        f"[dim]{lbl_sys}[/dim] [bold yellow]/fetch[/bold yellow] | [bold yellow]/instalar[/bold yellow] | [bold yellow]/desinstalar[/bold yellow] | "
+        f"[bold yellow]/modelos[/bold yellow] | [bold yellow]/memoria[/bold yellow] | [bold yellow]/guardar[/bold yellow] | [bold yellow]/limpiar[/bold yellow] | [bold yellow]/actualizar[/bold yellow] | [bold yellow]/salir[/bold yellow]"
     )
     console.print(Panel(banner_text, border_style="cyan", expand=False))
     version_nueva = comprobar_actualizacion_inicio()
@@ -2056,7 +2150,7 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
             if plan_texto:
                 console.print(Panel(
                     Markdown(plan_texto),
-                    title="📋 Plan de Acción del Agente",
+                    title=tr("agent_plan_title"),
                     border_style="cyan",
                     expand=False
                 ))
@@ -2098,7 +2192,7 @@ def procesar_turno_agente(mensajes, modelo_actual, temperatura_actual, modo_agen
             if plan_mostrado and iteracion == 1:
                 mensajes.append({
                     "role": "user",
-                    "content": "Ahora ejecuta el Paso 1 respondiendo ÚNICAMENTE con <EJECUTAR>comando</EJECUTAR>."
+                    "content": tr("agent_step1")
                 })
                 continue
             console.print()
@@ -2628,5 +2722,5 @@ chmod +x "$PREFIX/bin/conejo"
 echo -e "${VERDE}✔ Scripts de ejecución actualizados correctamente.${RESET}\n"
 
 echo -e "${CIAN}${NEGRITA}========================================================================${RESET}"
-echo -e "${VERDE}${NEGRITA}Elige la pildora correcta, ejecuta el comando conejo para iniciar${RESET}"
+echo -e "${VERDE}${NEGRITA}${MSG_DONE}${RESET}"
 echo -e "${CIAN}${NEGRITA}========================================================================${RESET}"
